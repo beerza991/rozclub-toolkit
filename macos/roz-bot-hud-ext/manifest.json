@@ -1,0 +1,16 @@
+{
+  "manifest_version": 3,
+  "name": "ROZ Bot HUD",
+  "version": "1.1",
+  "permissions": ["tabs"],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "content_scripts": [
+    {
+      "matches": ["*://*.rozclub.com/*"],
+      "js": ["config.js", "hud.js"],
+      "run_at": "document_start"
+    }
+  ]
+}

@@ -1,0 +1,436 @@
+// ==UserScript==
+// @name         ROZ Bot HUD (Mobile)
+// @namespace    com.local.rozclub.hud
+// @version      1.3
+// @description  Mini HUD bar + Touch Lock for ROZ Club on mobile
+// @match        *://*.rozclub.com/*
+// @run-at       document-start
+// @grant        none
+// ==/UserScript==
+
+(() => {
+  if (window.top !== window.self) return;
+
+  const START_TS = Date.now();
+  const COLLAPSE_KEY = "roz_mobile_hud_collapsed";
+
+  let frames = 0;
+  let lastFpsTime = performance.now();
+  let currentFps = 0;
+  let isMuted = false;
+  let isLocked = false;
+  let isDimmed = false;
+  let collapsed = false;
+  try { collapsed = localStorage.getItem(COLLAPSE_KEY) === "1"; } catch (_) {}
+
+  function tick() {
+    frames++;
+    requestAnimationFrame(tick);
+  }
+  requestAnimationFrame(tick);
+
+  function fmtUptime(ms) {
+    const totalMin = Math.floor(ms / 60000);
+    const h = Math.floor(totalMin / 60);
+    const m = totalMin % 60;
+    return h > 0 ? `${h}h ${m}m` : `${m}m`;
+  }
+
+  function getRamMB() {
+    if (performance && performance.memory && performance.memory.usedJSHeapSize) {
+      return Math.round(performance.memory.usedJSHeapSize / 1048576);
+    }
+    return null;
+  }
+
+  // Reliable mobile tap handler that works even when game canvas intercepts touchstart
+  function onTap(el, handler) {
+    let lastTouch = 0;
+    el.addEventListener("touchstart", (e) => {
+      e.stopPropagation();
+    }, { passive: true });
+    el.addEventListener("touchend", (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      lastTouch = Date.now();
+      handler(e);
+    }, { passive: false });
+    el.addEventListener("click", (e) => {
+      e.stopPropagation();
+      if (Date.now() - lastTouch < 400) return;
+      handler(e);
+    });
+  }
+
+  let hostEl, elUptime, elFps, elRam, elNet, elMuteBtn, barEl, pillEl, lockOverlayEl, lockStatsEl, dimBtnEl;
+
+  function updateMuteIcon() {
+    if (!elMuteBtn) return;
+    elMuteBtn.textContent = isMuted ? "🔇" : "🔊";
+    elMuteBtn.style.opacity = isMuted ? "0.65" : "1";
+  }
+
+  function applyCollapseState() {
+    if (!barEl || !pillEl) return;
+    if (isLocked) {
+      barEl.style.display = "none";
+      pillEl.style.display = "none";
+      return;
+    }
+    barEl.style.display = collapsed ? "none" : "flex";
+    pillEl.style.display = collapsed ? "flex" : "none";
+  }
+
+  function applyLockState() {
+    if (!lockOverlayEl) return;
+    lockOverlayEl.style.display = isLocked ? "flex" : "none";
+    lockOverlayEl.style.background = isDimmed ? "rgba(0, 0, 0, 0.78)" : "rgba(0, 0, 0, 0.18)";
+    if (dimBtnEl) {
+      dimBtnEl.textContent = isDimmed ? "☀️ สว่าง" : "🌙 หรี่จอ";
+    }
+    applyCollapseState();
+  }
+
+  function ensureHostMounted() {
+    if (!hostEl) return;
+    const target = document.fullscreenElement || document.body || document.documentElement;
+    if (target && hostEl.parentNode !== target) {
+      target.appendChild(hostEl);
+    }
+  }
+
+  function mountHud() {
+    if (document.getElementById("roz-mobile-hud-host")) return;
+    hostEl = document.createElement("div");
+    hostEl.id = "roz-mobile-hud-host";
+    hostEl.style.cssText = "position:fixed;top:0;left:0;right:0;z-index:2147483647;pointer-events:none;";
+    const shadow = hostEl.attachShadow({ mode: "open" });
+
+    shadow.innerHTML = `
+      <style>
+        * { box-sizing: border-box; font-family: -apple-system, Roboto, sans-serif; user-select: none; -webkit-user-select: none; -webkit-tap-highlight-color: transparent; }
+        .bar {
+          pointer-events: auto;
+          touch-action: manipulation;
+          min-height: 32px;
+          padding: 3px 6px;
+          background: rgba(18, 18, 22, 0.92);
+          border-bottom: 1px solid rgba(245, 130, 48, 0.5);
+          color: #f2f2f7;
+          font-size: 11px;
+          display: flex;
+          align-items: center;
+          justify-content: space-between;
+          gap: 6px;
+          flex-wrap: wrap;
+        }
+        .group { display: flex; align-items: center; gap: 5px; white-space: nowrap; }
+        .badge {
+          font-weight: 700;
+          color: #ffd866;
+          padding: 2px 6px;
+          border-radius: 4px;
+          background: rgba(245, 100, 32, 0.3);
+          border: 1px solid rgba(245, 130, 48, 0.55);
+        }
+        .stat { color: #d1d1d6; font-variant-numeric: tabular-nums; }
+        .ok { color: #52e07a; }
+        .warn { color: #ffd15c; }
+        .bad { color: #ff5c5c; font-weight: 700; }
+        .btn {
+          pointer-events: auto;
+          touch-action: manipulation;
+          background: rgba(255, 255, 255, 0.12);
+          color: #fff;
+          border: 1px solid rgba(255, 255, 255, 0.2);
+          border-radius: 6px;
+          height: 28px;
+          min-width: 30px;
+          padding: 0 8px;
+          font-size: 12px;
+          display: inline-flex;
+          align-items: center;
+          justify-content: center;
+          gap: 3px;
+        }
+        .btn:active { background: rgba(255, 255, 255, 0.3); }
+        .btn-hard { border-color: rgba(255, 160, 64, 0.6); color: #ffd299; }
+        .btn-lock { border-color: rgba(90, 210, 120, 0.65); color: #9cf5b2; }
+        .pill {
+          pointer-events: auto;
+          touch-action: manipulation;
+          position: fixed;
+          top: 6px;
+          right: 6px;
+          height: 32px;
+          padding: 0 12px;
+          border-radius: 16px;
+          background: rgba(18, 18, 22, 0.92);
+          border: 1.5px solid rgba(245, 130, 48, 0.8);
+          color: #ffd866;
+          font-size: 12px;
+          font-weight: 700;
+          display: none;
+          align-items: center;
+          box-shadow: 0 2px 8px rgba(0,0,0,0.4);
+        }
+        .lock-overlay {
+          pointer-events: auto;
+          touch-action: none;
+          position: fixed;
+          inset: 0;
+          width: 100vw;
+          height: 100vh;
+          display: none;
+          flex-direction: column;
+          align-items: center;
+          justify-content: flex-start;
+          padding-top: 14px;
+          background: rgba(0, 0, 0, 0.18);
+          z-index: 2147483647;
+        }
+        .lock-card {
+          background: rgba(18, 18, 22, 0.92);
+          border: 1px solid rgba(245, 130, 48, 0.7);
+          border-radius: 12px;
+          padding: 8px 12px;
+          color: #f2f2f7;
+          font-size: 12px;
+          display: flex;
+          flex-direction: column;
+          align-items: center;
+          gap: 6px;
+          box-shadow: 0 4px 16px rgba(0,0,0,0.45);
+        }
+        .lock-row {
+          display: flex;
+          align-items: center;
+          gap: 8px;
+        }
+        .unlock-btn {
+          pointer-events: auto;
+          touch-action: none;
+          position: relative;
+          overflow: hidden;
+          background: rgba(245, 100, 32, 0.25);
+          border: 1px solid rgba(245, 130, 48, 0.85);
+          color: #fff;
+          border-radius: 8px;
+          height: 34px;
+          padding: 0 14px;
+          font-size: 12px;
+          font-weight: 700;
+          display: inline-flex;
+          align-items: center;
+          justify-content: center;
+        }
+        .unlock-fill {
+          position: absolute;
+          left: 0;
+          top: 0;
+          bottom: 0;
+          width: 0%;
+          background: rgba(82, 224, 122, 0.55);
+          pointer-events: none;
+        }
+        .unlock-text { position: relative; z-index: 1; }
+      </style>
+      <div class="bar" id="bar">
+        <div class="group">
+          <span class="badge">📱 ROZ</span>
+          <span class="stat" id="net">🟢</span>
+          <span class="stat" id="uptime">⏱ 0m</span>
+          <span class="stat" id="fps">-- FPS</span>
+          <span class="stat" id="ram">-- MB</span>
+        </div>
+        <div class="group">
+          <button class="btn btn-lock" id="btn-lock">🔒 ล็อก</button>
+          <button class="btn" id="btn-reload">🔄</button>
+          <button class="btn btn-hard" id="btn-hard">🧹 Hard</button>
+          <button class="btn" id="btn-mute">🔊</button>
+          <button class="btn" id="btn-hide">−</button>
+        </div>
+      </div>
+      <button class="pill" id="pill">📱 ROZ</button>
+      <div class="lock-overlay" id="lock-overlay">
+        <div class="lock-card">
+          <div class="stat" id="lock-stats">🔒 ล็อกจออยู่ | ⏱ 0m | -- FPS | -- MB</div>
+          <div class="lock-row">
+            <button class="unlock-btn" id="btn-unlock">
+              <div class="unlock-fill" id="unlock-fill"></div>
+              <span class="unlock-text">🔓 กดค้าง 1.5 วิ เพื่อปลดล็อก</span>
+            </button>
+            <button class="btn" id="btn-dim">🌙 หรี่จอ</button>
+          </div>
+        </div>
+      </div>
+    `;
+
+    ensureHostMounted();
+    document.addEventListener("fullscreenchange", ensureHostMounted);
+
+    barEl = shadow.getElementById("bar");
+    pillEl = shadow.getElementById("pill");
+    lockOverlayEl = shadow.getElementById("lock-overlay");
+    lockStatsEl = shadow.getElementById("lock-stats");
+    dimBtnEl = shadow.getElementById("btn-dim");
+    elUptime = shadow.getElementById("uptime");
+    elFps = shadow.getElementById("fps");
+    elRam = shadow.getElementById("ram");
+    elNet = shadow.getElementById("net");
+    elMuteBtn = shadow.getElementById("btn-mute");
+
+    // Block all touch/pointer events on lock overlay background
+    const blockEvt = (e) => {
+      if (e.target === lockOverlayEl) {
+        e.preventDefault();
+        e.stopPropagation();
+      }
+    };
+    ["touchstart", "touchmove", "touchend", "pointerdown", "mousedown", "click"].forEach((ev) => {
+      lockOverlayEl.addEventListener(ev, blockEvt, { passive: false });
+    });
+
+    onTap(shadow.getElementById("btn-lock"), () => {
+      isLocked = true;
+      applyLockState();
+    });
+
+    onTap(dimBtnEl, () => {
+      isDimmed = !isDimmed;
+      applyLockState();
+    });
+
+    // Hold 1.5s to unlock (works with both touch and pointer events)
+    const unlockBtn = shadow.getElementById("btn-unlock");
+    const unlockFill = shadow.getElementById("unlock-fill");
+    let holdTimer = null;
+    let holdAnim = null;
+    let holdStart = 0;
+    const HOLD_MS = 1500;
+
+    function cancelHold() {
+      if (holdTimer) { clearTimeout(holdTimer); holdTimer = null; }
+      if (holdAnim) { cancelAnimationFrame(holdAnim); holdAnim = null; }
+      unlockFill.style.width = "0%";
+    }
+
+    function startHold(e) {
+      e.preventDefault();
+      e.stopPropagation();
+      if (holdTimer) return;
+      holdStart = performance.now();
+      const step = () => {
+        const pct = Math.min(100, ((performance.now() - holdStart) / HOLD_MS) * 100);
+        unlockFill.style.width = pct + "%";
+        if (pct < 100 && holdTimer) {
+          holdAnim = requestAnimationFrame(step);
+        }
+      };
+      holdTimer = setTimeout(() => {
+        cancelHold();
+        isLocked = false;
+        isDimmed = false;
+        applyLockState();
+      }, HOLD_MS);
+      holdAnim = requestAnimationFrame(step);
+    }
+
+    unlockBtn.addEventListener("touchstart", startHold, { passive: false });
+    unlockBtn.addEventListener("touchend", cancelHold);
+    unlockBtn.addEventListener("touchcancel", cancelHold);
+    unlockBtn.addEventListener("pointerdown", startHold);
+    unlockBtn.addEventListener("pointerup", cancelHold);
+    unlockBtn.addEventListener("pointercancel", cancelHold);
+    unlockBtn.addEventListener("pointerleave", cancelHold);
+
+    onTap(shadow.getElementById("btn-reload"), () => {
+      if (typeof chrome !== "undefined" && chrome.runtime && chrome.runtime.sendMessage) {
+        chrome.runtime.sendMessage({ type: "RELOAD" });
+      } else {
+        location.reload();
+      }
+    });
+    onTap(shadow.getElementById("btn-hard"), () => {
+      if (typeof chrome !== "undefined" && chrome.runtime && chrome.runtime.sendMessage) {
+        chrome.runtime.sendMessage({ type: "HARD_RELOAD" });
+      } else {
+        const u = new URL(location.href);
+        u.searchParams.set("_r", Date.now().toString());
+        location.replace(u.toString());
+      }
+    });
+    onTap(elMuteBtn, () => {
+      if (typeof chrome !== "undefined" && chrome.runtime && chrome.runtime.sendMessage) {
+        chrome.runtime.sendMessage({ type: "TOGGLE_MUTE" }, (res) => {
+          if (res && typeof res.muted === "boolean") {
+            isMuted = res.muted;
+            updateMuteIcon();
+          }
+        });
+      }
+    });
+    onTap(shadow.getElementById("btn-hide"), () => {
+      collapsed = true;
+      try { localStorage.setItem(COLLAPSE_KEY, "1"); } catch (_) {}
+      applyCollapseState();
+    });
+    onTap(pillEl, () => {
+      collapsed = false;
+      try { localStorage.setItem(COLLAPSE_KEY, "0"); } catch (_) {}
+      applyCollapseState();
+    });
+
+    applyLockState();
+    if (typeof chrome !== "undefined" && chrome.runtime && chrome.runtime.sendMessage) {
+      chrome.runtime.sendMessage({ type: "GET_MUTE" }, (res) => {
+        if (res && typeof res.muted === "boolean") {
+          isMuted = res.muted;
+          updateMuteIcon();
+        }
+      });
+    }
+  }
+
+  function updateMetrics() {
+    ensureHostMounted();
+    const now = performance.now();
+    const dt = (now - lastFpsTime) / 1000;
+    if (dt >= 0.5) {
+      currentFps = Math.round(frames / dt);
+      frames = 0;
+      lastFpsTime = now;
+    }
+
+    const up = fmtUptime(Date.now() - START_TS);
+    const ram = getRamMB();
+    const online = navigator.onLine;
+    const ramText = ram !== null ? `${ram} MB` : "-- MB";
+
+    if (elUptime) elUptime.textContent = `⏱ ${up}`;
+    if (elNet) elNet.textContent = online ? "🟢" : "🔴";
+    if (elFps) {
+      elFps.textContent = `${currentFps} FPS`;
+      elFps.className = "stat " + (currentFps < 15 ? "bad" : currentFps < 30 ? "warn" : "ok");
+    }
+    if (elRam) {
+      elRam.textContent = ramText;
+      elRam.className = "stat " + (ram !== null && ram >= 1200 ? "bad" : ram !== null && ram >= 700 ? "warn" : "");
+    }
+    if (lockStatsEl) {
+      lockStatsEl.textContent = `🔒 ล็อกจออยู่ | ${online ? "🟢" : "🔴"} ⏱ ${up} | ${currentFps} FPS | ${ramText}`;
+    }
+  }
+
+  function init() {
+    mountHud();
+    updateMetrics();
+    setInterval(updateMetrics, 2000);
+  }
+
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", init, { once: true });
+  } else {
+    init();
+  }
+})();
