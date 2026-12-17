@@ -27,9 +27,9 @@
     let dprMode = "native";
     try {
       const sf = parseInt(localStorage.getItem(FPS_KEY) || "0", 10);
-      if (sf === 15 || sf === 30) fpsCap = sf;
+      if (sf === 10 || sf === 15 || sf === 30) fpsCap = sf;
       const sd = localStorage.getItem(DPR_KEY);
-      if (sd === "1" || sd === "0.75" || sd === "native") dprMode = sd;
+      if (sd === "1" || sd === "0.75" || sd === "0.5" || sd === "native") dprMode = sd;
     } catch (_) {}
     try {
       Object.defineProperty(window, "devicePixelRatio", {
@@ -106,19 +106,19 @@
         return { fps: currentFps, fpsCap, dprMode, stalls: stallTimestamps.length, gpuLost };
       },
       cycleFps() {
-        fpsCap = fpsCap === 0 ? 30 : fpsCap === 30 ? 15 : 0;
+        fpsCap = fpsCap === 0 ? 30 : fpsCap === 30 ? 15 : fpsCap === 15 ? 10 : 0;
         try { localStorage.setItem(FPS_KEY, String(fpsCap)); } catch (_) {}
         applyRafHook();
       },
       cycleDpr() {
-        dprMode = dprMode === "native" ? "1" : dprMode === "1" ? "0.75" : "native";
+        dprMode = dprMode === "native" ? "1" : dprMode === "1" ? "0.75" : dprMode === "0.75" ? "0.5" : "native";
         try { localStorage.setItem(DPR_KEY, dprMode); } catch (_) {}
         try { window.dispatchEvent(new Event("resize")); } catch (_) {}
       },
       toggleProfile() {
-        const isBot = fpsCap === 15 && dprMode === "0.75";
-        fpsCap = isBot ? 0 : 15;
-        dprMode = isBot ? "native" : "0.75";
+        const isBot = fpsCap === 10 && dprMode === "0.5";
+        fpsCap = isBot ? 0 : 10;
+        dprMode = isBot ? "native" : "0.5";
         try {
           localStorage.setItem(FPS_KEY, String(fpsCap));
           localStorage.setItem(DPR_KEY, dprMode);
@@ -223,7 +223,7 @@
     if (!window.__ROZ_PERF__) return;
     const st = window.__ROZ_PERF__.getState();
     if (elModeBtn) {
-      const isBot = st.fpsCap === 15 && st.dprMode === "0.75";
+      const isBot = st.fpsCap === 10 && st.dprMode === "0.5";
       const isPlay = st.fpsCap === 0 && st.dprMode === "native";
       elModeBtn.textContent = isBot ? "🤖 บอท" : isPlay ? "⚔️ เล่นเอง" : "🎛️ เอง";
       elModeBtn.classList.toggle("btn-active", isBot);
@@ -569,8 +569,8 @@
     if (elNet) elNet.textContent = online ? "🟢" : "🔴";
     if (elFps) {
       elFps.textContent = `${displayFps} FPS`;
-      const warnLow = cap > 0 ? Math.max(10, Math.floor(cap * 0.7)) : 30;
-      const badLow = cap > 0 ? Math.max(5, Math.floor(cap * 0.4)) : 15;
+      const warnLow = cap > 0 ? Math.max(6, Math.floor(cap * 0.7)) : 30;
+      const badLow = cap > 0 ? Math.max(3, Math.floor(cap * 0.4)) : 15;
       elFps.className = "stat " + (displayFps < badLow ? "bad" : displayFps < warnLow ? "warn" : "ok");
     }
     if (elStall) {

@@ -70,7 +70,7 @@
     const cap = perfState.fpsCap || 0;
     const dpr = perfState.dprMode || "native";
     if (elModeBtn) {
-      const isBot = cap === 15 && dpr === "0.75";
+      const isBot = cap === 10 && dpr === "0.5";
       const isPlay = cap === 0 && dpr === "native";
       elModeBtn.textContent = isBot ? "🤖 บอท" : isPlay ? "⚔️ เล่นเอง" : "🎛️ เอง";
       elModeBtn.classList.toggle("btn-active", isBot);
@@ -182,9 +182,9 @@
           <span class="stat" id="ram" title="JS Heap RAM ของหน้าเว็บ">-- MB</span>
         </div>
         <div class="group">
-          <button class="btn" id="btn-mode" title="สลับโหมด ⚔️ เล่นเอง (Full/HD) ↔ 🤖 บอท (15FPS/0.75x)">⚔️ เล่นเอง</button>
-          <button class="btn" id="btn-fps" title="จำกัด FPS โหมดบอท (Full / 30 / 15)">⚡ Full</button>
-          <button class="btn" id="btn-dpr" title="ลดความละเอียดภาพ WebGL (HD / 1x / 0.75x)">📉 HD</button>
+          <button class="btn" id="btn-mode" title="สลับโหมด ⚔️ เล่นเอง (Full/HD) ↔ 🤖 บอท (10FPS/0.5x)">⚔️ เล่นเอง</button>
+          <button class="btn" id="btn-fps" title="จำกัด FPS โหมดบอท (Full / 30 / 15 / 10)">⚡ Full</button>
+          <button class="btn" id="btn-dpr" title="ลดความละเอียดภาพ WebGL (HD / 1x / 0.75x / 0.5x)">📉 HD</button>
           <button class="btn" id="btn-reload" title="รีเฟรชหน้าเกม (Cmd+R)">🔄 รีเฟรช</button>
           <button class="btn btn-hard" id="btn-hard" title="ล้างแคชแล้วรีเฟรช (Hard Reload)">🧹 Hard</button>
           <button class="btn" id="btn-mute" title="เปิด/ปิดเสียงเฉพาะจอนี้">🔊</button>
@@ -278,8 +278,8 @@
     }
     if (elFps) {
       elFps.textContent = `${displayFps} FPS`;
-      const warnLow = cap > 0 ? Math.max(10, Math.floor(cap * 0.7)) : 30;
-      const badLow = cap > 0 ? Math.max(5, Math.floor(cap * 0.4)) : 15;
+      const warnLow = cap > 0 ? Math.max(6, Math.floor(cap * 0.7)) : 30;
+      const badLow = cap > 0 ? Math.max(3, Math.floor(cap * 0.4)) : 15;
       elFps.className = "stat " + (displayFps < badLow ? "bad" : displayFps < warnLow ? "warn" : "ok");
     }
     if (elStall) {

@@ -70,7 +70,7 @@
     const cap = perfState.fpsCap || 0;
     const dpr = perfState.dprMode || "native";
     if (elModeBtn) {
-      const isBot = cap === 15 && dpr === "0.75";
+      const isBot = cap === 10 && dpr === "0.5";
       const isPlay = cap === 0 && dpr === "native";
       elModeBtn.textContent = isBot ? "🤖บอท" : isPlay ? "⚔️เล่นเอง" : "🎛️เอง";
       elModeBtn.classList.toggle("btn-active", isBot);
@@ -451,8 +451,8 @@
     if (elNet) elNet.textContent = online ? "🟢" : "🔴";
     if (elFps) {
       elFps.textContent = `${displayFps} FPS`;
-      const warnLow = cap > 0 ? Math.max(10, Math.floor(cap * 0.7)) : 30;
-      const badLow = cap > 0 ? Math.max(5, Math.floor(cap * 0.4)) : 15;
+      const warnLow = cap > 0 ? Math.max(6, Math.floor(cap * 0.7)) : 30;
+      const badLow = cap > 0 ? Math.max(3, Math.floor(cap * 0.4)) : 15;
       elFps.className = "stat " + (displayFps < badLow ? "bad" : displayFps < warnLow ? "warn" : "ok");
     }
     if (elStall) {

@@ -10,13 +10,13 @@
   const origCAF = window.cancelAnimationFrame.bind(window);
   const nativeDpr = window.devicePixelRatio || 1;
 
-  let fpsCap = 0; // 0 = Full, 30 = 30 FPS, 15 = 15 FPS
-  let dprMode = "native"; // "native" | "1" | "0.75"
+  let fpsCap = 0; // 0 = Full, 30 = 30 FPS, 15 = 15 FPS, 10 = 10 FPS
+  let dprMode = "native"; // "native" | "1" | "0.75" | "0.5"
   try {
     const savedFps = parseInt(localStorage.getItem(FPS_KEY) || "0", 10);
-    if (savedFps === 15 || savedFps === 30) fpsCap = savedFps;
+    if (savedFps === 10 || savedFps === 15 || savedFps === 30) fpsCap = savedFps;
     const savedDpr = localStorage.getItem(DPR_KEY);
-    if (savedDpr === "1" || savedDpr === "0.75" || savedDpr === "native") dprMode = savedDpr;
+    if (savedDpr === "1" || savedDpr === "0.75" || savedDpr === "0.5" || savedDpr === "native") dprMode = savedDpr;
   } catch (_) {}
 
   // 1. DPR Cap (inspired by roBrowserLegacy Renderer.resize quality * dpr)
@@ -175,14 +175,14 @@
   setInterval(emitState, 1000);
 
   function setFpsCap(cap) {
-    fpsCap = (cap === 15 || cap === 30) ? cap : 0;
+    fpsCap = (cap === 10 || cap === 15 || cap === 30) ? cap : 0;
     try { localStorage.setItem(FPS_KEY, String(fpsCap)); } catch (_) {}
     applyRafHook();
     emitState();
   }
 
   function setDprMode(mode) {
-    dprMode = (mode === "1" || mode === "0.75") ? mode : "native";
+    dprMode = (mode === "1" || mode === "0.75" || mode === "0.5") ? mode : "native";
     try { localStorage.setItem(DPR_KEY, dprMode); } catch (_) {}
     try { window.dispatchEvent(new Event("resize")); } catch (_) {}
     emitState();
@@ -192,15 +192,15 @@
     const d = e && e.detail;
     if (!d) return;
     if (d.type === "CYCLE_FPS") {
-      const next = fpsCap === 0 ? 30 : fpsCap === 30 ? 15 : 0;
+      const next = fpsCap === 0 ? 30 : fpsCap === 30 ? 15 : fpsCap === 15 ? 10 : 0;
       setFpsCap(next);
     } else if (d.type === "CYCLE_DPR") {
-      const next = dprMode === "native" ? "1" : dprMode === "1" ? "0.75" : "native";
+      const next = dprMode === "native" ? "1" : dprMode === "1" ? "0.75" : dprMode === "0.75" ? "0.5" : "native";
       setDprMode(next);
     } else if (d.type === "TOGGLE_PROFILE") {
-      const isBot = fpsCap === 15 && dprMode === "0.75";
-      setFpsCap(isBot ? 0 : 15);
-      setDprMode(isBot ? "native" : "0.75");
+      const isBot = fpsCap === 10 && dprMode === "0.5";
+      setFpsCap(isBot ? 0 : 10);
+      setDprMode(isBot ? "native" : "0.5");
     } else if (d.type === "GET_STATE") {
       emitState();
     }
