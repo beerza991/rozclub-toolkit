@@ -596,6 +596,60 @@
     setInterval(updateMetrics, 2000);
   }
 
+  // Lift focused login inputs up so Android keyboard doesn't cover saved-password dropdown
+  let liftedEl = null;
+  let liftedOrigTransform = "";
+  function resetLift() {
+    if (liftedEl) {
+      liftedEl.style.transform = liftedOrigTransform;
+      liftedEl = null;
+      liftedOrigTransform = "";
+    }
+  }
+  function liftInputForKeyboard(target) {
+    if (!target || !(target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement)) return;
+    if (target.closest && target.closest("#roz-mobile-hud-host")) return;
+    resetLift();
+    const rect = target.getBoundingClientRect();
+    if (rect.top > 90) {
+      let container = target.closest("form") || target.parentElement;
+      let cur = target.parentElement;
+      while (cur && cur !== document.body && cur !== document.documentElement) {
+        const st = getComputedStyle(cur);
+        if (st.position === "fixed" || st.position === "absolute") {
+          container = cur;
+          break;
+        }
+        cur = cur.parentElement;
+      }
+      if (!container || container === document.body || container === document.documentElement) {
+        container = target.closest("form") || target;
+      }
+      const shift = Math.min(rect.top - 48, window.innerHeight * 0.45);
+      if (shift > 10) {
+        liftedEl = container;
+        liftedOrigTransform = container.style.transform || "";
+        container.style.transform = (liftedOrigTransform ? liftedOrigTransform + " " : "") + `translateY(-${Math.round(shift)}px)`;
+      }
+    }
+  }
+  document.addEventListener("focusin", (e) => {
+    setTimeout(() => liftInputForKeyboard(e.target), 120);
+  }, true);
+  document.addEventListener("focusout", () => {
+    setTimeout(() => {
+      const ae = document.activeElement;
+      if (!ae || !(ae instanceof HTMLInputElement || ae instanceof HTMLTextAreaElement)) {
+        resetLift();
+      }
+    }, 150);
+  }, true);
+  if (window.visualViewport) {
+    window.visualViewport.addEventListener("resize", () => {
+      if (document.activeElement) liftInputForKeyboard(document.activeElement);
+    });
+  }
+
   if (document.readyState === "loading") {
     document.addEventListener("DOMContentLoaded", init, { once: true });
   } else {
