@@ -152,6 +152,7 @@
         .btn:active { background: rgba(255, 255, 255, 0.3); }
         .btn-hard { border-color: rgba(255, 160, 64, 0.55); color: #ffd299; }
         .btn-active { border-color: rgba(82, 224, 122, 0.75); background: rgba(82, 224, 122, 0.18); color: #9cf5b2; }
+        .btn-upd { border-color: rgba(255, 209, 92, 0.85); background: rgba(255, 209, 92, 0.2); color: #ffe082; display: none; }
         .pill {
           pointer-events: auto;
           position: fixed;
@@ -188,6 +189,7 @@
           <button class="btn" id="btn-reload" title="รีเฟรชหน้าเกม (Cmd+R)">🔄 รีเฟรช</button>
           <button class="btn btn-hard" id="btn-hard" title="ล้างแคชแล้วรีเฟรช (Hard Reload)">🧹 Hard</button>
           <button class="btn" id="btn-mute" title="เปิด/ปิดเสียงเฉพาะจอนี้">🔊</button>
+          <button class="btn btn-upd" id="btn-upd" title="มีเวอร์ชันใหม่บน GitHub">🆕</button>
           <button class="btn" id="btn-hide" title="พับเก็บแถบ">−</button>
         </div>
       </div>
@@ -238,6 +240,39 @@
       try { localStorage.setItem(COLLAPSE_KEY, "0"); } catch (_) {}
       applyCollapseState();
     });
+
+    const updBtn = shadow.getElementById("btn-upd");
+    updBtn.addEventListener("click", () => {
+      window.open("https://github.com/beerza991/rozclub-toolkit", "_blank");
+    });
+
+    const UPD_TS_KEY = "roz_upd_check_ts";
+    const UPD_VER_KEY = "roz_upd_latest";
+    const showUpdateIfAny = (ver) => {
+      if (ver && updBtn) {
+        updBtn.textContent = `🆕 v${ver}`;
+        updBtn.style.display = "inline-flex";
+      }
+    };
+    try {
+      const lastCheck = parseInt(localStorage.getItem(UPD_TS_KEY) || "0", 10);
+      const cachedVer = localStorage.getItem(UPD_VER_KEY) || "";
+      if (cachedVer) showUpdateIfAny(cachedVer);
+      if (Date.now() - lastCheck > 86400000) {
+        chrome.runtime.sendMessage({ type: "CHECK_UPDATE" }, (res) => {
+          try {
+            localStorage.setItem(UPD_TS_KEY, String(Date.now()));
+            if (res && res.hasUpdate && res.latest) {
+              localStorage.setItem(UPD_VER_KEY, res.latest);
+              showUpdateIfAny(res.latest);
+            } else {
+              localStorage.removeItem(UPD_VER_KEY);
+              if (updBtn) updBtn.style.display = "none";
+            }
+          } catch (_) {}
+        });
+      }
+    } catch (_) {}
 
     applyCollapseState();
     chrome.runtime.sendMessage({ type: "GET_MUTE" }, (res) => {

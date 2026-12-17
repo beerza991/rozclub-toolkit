@@ -6,6 +6,8 @@
 // @match        *://*.rozclub.com/*
 // @run-at       document-start
 // @inject-into  page
+// @updateURL    https://raw.githubusercontent.com/beerza991/rozclub-toolkit/main/ipad/roz-bot-hud-ipad.user.js
+// @downloadURL  https://raw.githubusercontent.com/beerza991/rozclub-toolkit/main/ipad/roz-bot-hud-ipad.user.js
 // @grant        none
 // ==/UserScript==
 

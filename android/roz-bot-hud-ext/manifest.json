@@ -4,6 +4,7 @@
   "version": "1.4",
   "description": "Mini HUD bar + Touch Lock + Eco FPS + DPR Cap for ROZ Club on Android",
   "permissions": ["tabs"],
+  "host_permissions": ["https://raw.githubusercontent.com/*"],
   "background": {
     "service_worker": "background.js"
   },
