@@ -11,7 +11,19 @@
   let isLocked = false;
   let isDimmed = false;
   let collapsed = false;
+  let perfState = { fps: null, fpsCap: 0, dprMode: "native", nativeDpr: 1, stalls: 0, gpuLost: false };
   try { collapsed = localStorage.getItem(COLLAPSE_KEY) === "1"; } catch (_) {}
+
+  window.addEventListener("roz-perf-state", (e) => {
+    if (e && e.detail) {
+      perfState = e.detail;
+      updatePerfButtons();
+    }
+  });
+
+  function sendPerfCmd(type) {
+    window.dispatchEvent(new CustomEvent("roz-perf-cmd", { detail: { type } }));
+  }
 
   function tick() {
     frames++;
@@ -52,7 +64,20 @@
     });
   }
 
-  let hostEl, elUptime, elFps, elRam, elNet, elMuteBtn, barEl, pillEl, lockOverlayEl, lockStatsEl, dimBtnEl;
+  let hostEl, elUptime, elFps, elStall, elRam, elNet, elMuteBtn, elFpsBtn, elDprBtn, barEl, pillEl, lockOverlayEl, lockStatsEl, dimBtnEl;
+
+  function updatePerfButtons() {
+    if (elFpsBtn) {
+      const cap = perfState.fpsCap || 0;
+      elFpsBtn.textContent = cap > 0 ? `⚡${cap}` : "⚡Full";
+      elFpsBtn.classList.toggle("btn-active", cap > 0);
+    }
+    if (elDprBtn) {
+      const dpr = perfState.dprMode || "native";
+      elDprBtn.textContent = dpr === "native" ? "📉HD" : `📉${dpr}x`;
+      elDprBtn.classList.toggle("btn-active", dpr !== "native");
+    }
+  }
 
   function updateMuteIcon() {
     if (!elMuteBtn) return;
@@ -146,6 +171,7 @@
         .btn:active { background: rgba(255, 255, 255, 0.3); }
         .btn-hard { border-color: rgba(255, 160, 64, 0.6); color: #ffd299; }
         .btn-lock { border-color: rgba(90, 210, 120, 0.65); color: #9cf5b2; }
+        .btn-active { border-color: rgba(82, 224, 122, 0.8); background: rgba(82, 224, 122, 0.22); color: #9cf5b2; }
         .pill {
           pointer-events: auto;
           touch-action: manipulation;
@@ -231,9 +257,12 @@
           <span class="stat" id="net">🟢</span>
           <span class="stat" id="uptime">⏱ 0m</span>
           <span class="stat" id="fps">-- FPS</span>
+          <span class="stat" id="stall" title="กระตุกใน 1 นาที">⚡0</span>
           <span class="stat" id="ram">-- MB</span>
         </div>
         <div class="group">
+          <button class="btn" id="btn-fps" title="จำกัด FPS โหมดบอท">⚡Full</button>
+          <button class="btn" id="btn-dpr" title="ลดความละเอียด WebGL">📉HD</button>
           <button class="btn btn-lock" id="btn-lock">🔒 ล็อก</button>
           <button class="btn" id="btn-reload">🔄</button>
           <button class="btn btn-hard" id="btn-hard">🧹 Hard</button>
@@ -266,9 +295,17 @@
     dimBtnEl = shadow.getElementById("btn-dim");
     elUptime = shadow.getElementById("uptime");
     elFps = shadow.getElementById("fps");
+    elStall = shadow.getElementById("stall");
     elRam = shadow.getElementById("ram");
     elNet = shadow.getElementById("net");
     elMuteBtn = shadow.getElementById("btn-mute");
+    elFpsBtn = shadow.getElementById("btn-fps");
+    elDprBtn = shadow.getElementById("btn-dpr");
+
+    onTap(elFpsBtn, () => sendPerfCmd("CYCLE_FPS"));
+    onTap(elDprBtn, () => sendPerfCmd("CYCLE_DPR"));
+    updatePerfButtons();
+    sendPerfCmd("GET_STATE");
 
     // Block all touch/pointer events on lock overlay background
     const blockEvt = (e) => {
@@ -392,23 +429,39 @@
       lastFpsTime = now;
     }
 
+    const displayFps = typeof perfState.fps === "number" && perfState.fps > 0 ? perfState.fps : currentFps;
     const up = fmtUptime(Date.now() - START_TS);
     const ram = getRamMB();
     const online = navigator.onLine;
     const ramText = ram !== null ? `${ram} MB` : "-- MB";
+    const cap = perfState.fpsCap || 0;
+    const stalls = perfState.stalls || 0;
+    const gpuLost = !!perfState.gpuLost;
 
     if (elUptime) elUptime.textContent = `⏱ ${up}`;
     if (elNet) elNet.textContent = online ? "🟢" : "🔴";
     if (elFps) {
-      elFps.textContent = `${currentFps} FPS`;
-      elFps.className = "stat " + (currentFps < 15 ? "bad" : currentFps < 30 ? "warn" : "ok");
+      elFps.textContent = `${displayFps} FPS`;
+      const warnLow = cap > 0 ? Math.max(10, Math.floor(cap * 0.7)) : 30;
+      const badLow = cap > 0 ? Math.max(5, Math.floor(cap * 0.4)) : 15;
+      elFps.className = "stat " + (displayFps < badLow ? "bad" : displayFps < warnLow ? "warn" : "ok");
+    }
+    if (elStall) {
+      if (gpuLost) {
+        elStall.textContent = "⚠️GPU";
+        elStall.className = "stat bad";
+      } else {
+        elStall.textContent = `⚡${stalls}`;
+        elStall.className = "stat " + (stalls >= 5 ? "bad" : stalls >= 1 ? "warn" : "ok");
+      }
     }
     if (elRam) {
       elRam.textContent = ramText;
       elRam.className = "stat " + (ram !== null && ram >= 1200 ? "bad" : ram !== null && ram >= 700 ? "warn" : "");
     }
     if (lockStatsEl) {
-      lockStatsEl.textContent = `🔒 ล็อกจออยู่ | ${online ? "🟢" : "🔴"} ⏱ ${up} | ${currentFps} FPS | ${ramText}`;
+      const stallTxt = gpuLost ? "⚠️GPU" : `⚡${stalls}`;
+      lockStatsEl.textContent = `🔒 ล็อกจออยู่ | ${online ? "🟢" : "🔴"} ⏱ ${up} | ${displayFps} FPS | ${stallTxt} | ${ramText}`;
     }
   }
 

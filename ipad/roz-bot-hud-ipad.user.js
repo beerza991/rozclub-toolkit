@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         ROZ Bot HUD (iPad)
 // @namespace    com.local.rozclub.hud.ipad
-// @version      1.8
-// @description  Mini HUD bar + Touch Lock for ROZ Club on iPad Safari
+// @version      1.9
+// @description  Mini HUD bar + Touch Lock + Eco FPS + DPR Cap for ROZ Club on iPad Safari
 // @match        *://*.rozclub.com/*
 // @run-at       document-start
 // @inject-into  page
@@ -12,8 +12,112 @@
 (() => {
   if (window.top !== window.self) return;
 
-  const VERSION = "v1.8";
+  const VERSION = "v1.9";
   const ANDROID_UA = "Mozilla/5.0 (Linux; Android 13; SM-S918B) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36";
+
+  function installPerfHook() {
+    if (window.__ROZ_PERF_HOOKED) return;
+    window.__ROZ_PERF_HOOKED = true;
+    const FPS_KEY = "roz_fps_cap";
+    const DPR_KEY = "roz_dpr_mode";
+    const origRAF = window.requestAnimationFrame.bind(window);
+    const origCAF = window.cancelAnimationFrame.bind(window);
+    const nativeDpr = window.devicePixelRatio || 1;
+    let fpsCap = 0;
+    let dprMode = "native";
+    try {
+      const sf = parseInt(localStorage.getItem(FPS_KEY) || "0", 10);
+      if (sf === 15 || sf === 30) fpsCap = sf;
+      const sd = localStorage.getItem(DPR_KEY);
+      if (sd === "1" || sd === "0.75" || sd === "native") dprMode = sd;
+    } catch (_) {}
+    try {
+      Object.defineProperty(window, "devicePixelRatio", {
+        get() {
+          if (dprMode === "native") return nativeDpr;
+          const v = parseFloat(dprMode);
+          return Number.isFinite(v) && v > 0 ? v : nativeDpr;
+        },
+        configurable: true
+      });
+    } catch (_) {}
+    let rafQueue = [], rafScheduled = false, lastDispatch = 0, nextFakeId = 1000000;
+    const cancelledIds = new Set();
+    let nativeFrames = 0, gameFrames = 0, currentFps = 0, lastFpsTs = performance.now();
+    function pump(ts) {
+      rafScheduled = false;
+      if (fpsCap > 0 && ts - lastDispatch < (1000 / fpsCap) - 2) {
+        rafScheduled = true; origRAF(pump); return;
+      }
+      lastDispatch = ts;
+      if (rafQueue.length > 0) {
+        gameFrames++;
+        const batch = rafQueue; rafQueue = [];
+        for (let i = 0; i < batch.length; i++) {
+          const item = batch[i];
+          if (cancelledIds.has(item.id)) { cancelledIds.delete(item.id); continue; }
+          try { item.cb(ts); } catch (_) {}
+        }
+      }
+    }
+    function applyRafHook() {
+      if (fpsCap > 0) {
+        window.requestAnimationFrame = function(cb) {
+          const id = nextFakeId++;
+          rafQueue.push({ id, cb });
+          if (!rafScheduled) { rafScheduled = true; origRAF(pump); }
+          return id;
+        };
+        window.cancelAnimationFrame = function(id) {
+          if (id >= 1000000) cancelledIds.add(id); else origCAF(id);
+        };
+      } else {
+        window.requestAnimationFrame = origRAF;
+        window.cancelAnimationFrame = origCAF;
+      }
+    }
+    applyRafHook();
+    let lastMonitorTs = performance.now(), wasHidden = document.hidden, gpuLost = false;
+    const stallTimestamps = [];
+    document.addEventListener("visibilitychange", () => {
+      if (document.hidden) wasHidden = true;
+      else { lastMonitorTs = performance.now(); setTimeout(() => { wasHidden = false; }, 500); }
+    });
+    document.addEventListener("webglcontextlost", () => { gpuLost = true; }, true);
+    document.addEventListener("webglcontextrestored", () => { gpuLost = false; }, true);
+    function monitorTick(ts) {
+      nativeFrames++;
+      const dt = ts - lastMonitorTs; lastMonitorTs = ts;
+      const threshold = fpsCap > 0 ? Math.max(55, (1000 / fpsCap) * 1.8) : 50;
+      if (!wasHidden && !document.hidden && dt > threshold && dt < 5000) stallTimestamps.push(Date.now());
+      const elapsed = (ts - lastFpsTs) / 1000;
+      if (elapsed >= 0.5) {
+        const count = fpsCap > 0 ? (gameFrames > 0 ? gameFrames : nativeFrames) : nativeFrames;
+        currentFps = Math.round(count / elapsed);
+        nativeFrames = 0; gameFrames = 0; lastFpsTs = ts;
+      }
+      origRAF(monitorTick);
+    }
+    origRAF(monitorTick);
+    window.__ROZ_PERF__ = {
+      getState() {
+        const cutoff = Date.now() - 60000;
+        while (stallTimestamps.length && stallTimestamps[0] < cutoff) stallTimestamps.shift();
+        return { fps: currentFps, fpsCap, dprMode, stalls: stallTimestamps.length, gpuLost };
+      },
+      cycleFps() {
+        fpsCap = fpsCap === 0 ? 30 : fpsCap === 30 ? 15 : 0;
+        try { localStorage.setItem(FPS_KEY, String(fpsCap)); } catch (_) {}
+        applyRafHook();
+      },
+      cycleDpr() {
+        dprMode = dprMode === "native" ? "1" : dprMode === "1" ? "0.75" : "native";
+        try { localStorage.setItem(DPR_KEY, dprMode); } catch (_) {}
+        try { window.dispatchEvent(new Event("resize")); } catch (_) {}
+      }
+    };
+  }
+  installPerfHook();
 
   // Run in page world so game sees standalone PWA / Android mobile environment
   function applyStandaloneOverride(ua) {
@@ -102,7 +206,20 @@
     });
   }
 
-  let hostEl, elUptime, elFps, elNet, barEl, pillEl, lockOverlayEl, lockStatsEl, dimBtnEl;
+  let hostEl, elUptime, elFps, elStall, elNet, elFpsBtn, elDprBtn, barEl, pillEl, lockOverlayEl, lockStatsEl, dimBtnEl;
+
+  function updatePerfButtons() {
+    if (!window.__ROZ_PERF__) return;
+    const st = window.__ROZ_PERF__.getState();
+    if (elFpsBtn) {
+      elFpsBtn.textContent = st.fpsCap > 0 ? `⚡${st.fpsCap}` : "⚡Full";
+      elFpsBtn.classList.toggle("btn-active", st.fpsCap > 0);
+    }
+    if (elDprBtn) {
+      elDprBtn.textContent = st.dprMode === "native" ? "📉HD" : `📉${st.dprMode}x`;
+      elDprBtn.classList.toggle("btn-active", st.dprMode !== "native");
+    }
+  }
 
   function applyCollapseState() {
     if (!barEl || !pillEl) return;
@@ -191,6 +308,7 @@
         .btn:active { background: rgba(255, 255, 255, 0.3); }
         .btn-hard { border-color: rgba(255, 160, 64, 0.6); color: #ffd299; }
         .btn-lock { border-color: rgba(90, 210, 120, 0.65); color: #9cf5b2; }
+        .btn-active { border-color: rgba(82, 224, 122, 0.8); background: rgba(82, 224, 122, 0.22); color: #9cf5b2; }
         .pill {
           pointer-events: auto;
           touch-action: manipulation;
@@ -276,8 +394,11 @@
           <span class="stat" id="net">🟢</span>
           <span class="stat" id="uptime">⏱ 0m</span>
           <span class="stat" id="fps">-- FPS</span>
+          <span class="stat" id="stall" title="กระตุกใน 1 นาที">⚡0</span>
         </div>
         <div class="group">
+          <button class="btn" id="btn-fps" title="จำกัด FPS โหมดบอท">⚡Full</button>
+          <button class="btn" id="btn-dpr" title="ลดความละเอียด WebGL">📉HD</button>
           <button class="btn btn-lock" id="btn-lock">🔒 ล็อก</button>
           <button class="btn" id="btn-reload">🔄 รีเฟรช</button>
           <button class="btn btn-hard" id="btn-hard">🧹 Hard</button>
@@ -310,7 +431,14 @@
     dimBtnEl = shadow.getElementById("btn-dim");
     elUptime = shadow.getElementById("uptime");
     elFps = shadow.getElementById("fps");
+    elStall = shadow.getElementById("stall");
     elNet = shadow.getElementById("net");
+    elFpsBtn = shadow.getElementById("btn-fps");
+    elDprBtn = shadow.getElementById("btn-dpr");
+
+    onTap(elFpsBtn, () => { if (window.__ROZ_PERF__) { window.__ROZ_PERF__.cycleFps(); updatePerfButtons(); } });
+    onTap(elDprBtn, () => { if (window.__ROZ_PERF__) { window.__ROZ_PERF__.cycleDpr(); updatePerfButtons(); } });
+    updatePerfButtons();
 
     const blockEvt = (e) => {
       if (e.target === lockOverlayEl) {
@@ -409,17 +537,34 @@
       lastFpsTime = now;
     }
 
+    const st = window.__ROZ_PERF__ ? window.__ROZ_PERF__.getState() : { fps: currentFps, fpsCap: 0, stalls: 0, gpuLost: false };
+    const displayFps = st.fps > 0 ? st.fps : currentFps;
     const up = fmtUptime(Date.now() - START_TS);
     const online = navigator.onLine;
+    const cap = st.fpsCap || 0;
+    const stalls = st.stalls || 0;
+    const gpuLost = !!st.gpuLost;
 
     if (elUptime) elUptime.textContent = `⏱ ${up}`;
     if (elNet) elNet.textContent = online ? "🟢" : "🔴";
     if (elFps) {
-      elFps.textContent = `${currentFps} FPS`;
-      elFps.className = "stat " + (currentFps < 15 ? "bad" : currentFps < 30 ? "warn" : "ok");
+      elFps.textContent = `${displayFps} FPS`;
+      const warnLow = cap > 0 ? Math.max(10, Math.floor(cap * 0.7)) : 30;
+      const badLow = cap > 0 ? Math.max(5, Math.floor(cap * 0.4)) : 15;
+      elFps.className = "stat " + (displayFps < badLow ? "bad" : displayFps < warnLow ? "warn" : "ok");
+    }
+    if (elStall) {
+      if (gpuLost) {
+        elStall.textContent = "⚠️GPU";
+        elStall.className = "stat bad";
+      } else {
+        elStall.textContent = `⚡${stalls}`;
+        elStall.className = "stat " + (stalls >= 5 ? "bad" : stalls >= 1 ? "warn" : "ok");
+      }
     }
     if (lockStatsEl) {
-      lockStatsEl.textContent = `🔒 ล็อกจออยู่ | ${online ? "🟢" : "🔴"} ⏱ ${up} | ${currentFps} FPS`;
+      const stallTxt = gpuLost ? "⚠️GPU" : `⚡${stalls}`;
+      lockStatsEl.textContent = `🔒 ล็อกจออยู่ | ${online ? "🟢" : "🔴"} ⏱ ${up} | ${displayFps} FPS | ${stallTxt}`;
     }
   }
 
@@ -434,7 +579,7 @@
       if (!resp.ok) return;
       let html = await resp.text();
       if (!html || html.length < 100) return;
-      const bootScript = `<script>window.__rozRewritten=true;(${applyStandaloneOverride.toString()})(${JSON.stringify(ANDROID_UA)});<\/script>`;
+      const bootScript = `<script>window.__rozRewritten=true;(${applyStandaloneOverride.toString()})(${JSON.stringify(ANDROID_UA)});(${installPerfHook.toString()})();<\/script>`;
       if (/<head[^>]*>/i.test(html)) {
         html = html.replace(/<head[^>]*>/i, (m) => m + bootScript);
       } else {
