@@ -64,16 +64,22 @@
   }
 
   // UI refs
-  let elUptime, elFps, elStall, elRam, elNet, elMuteBtn, elFpsBtn, elDprBtn, barEl, pillEl;
+  let elUptime, elFps, elStall, elRam, elNet, elMuteBtn, elModeBtn, elFpsBtn, elDprBtn, barEl, pillEl;
 
   function updatePerfButtons() {
+    const cap = perfState.fpsCap || 0;
+    const dpr = perfState.dprMode || "native";
+    if (elModeBtn) {
+      const isBot = cap === 15 && dpr === "0.75";
+      const isPlay = cap === 0 && dpr === "native";
+      elModeBtn.textContent = isBot ? "🤖 บอท" : isPlay ? "⚔️ เล่นเอง" : "🎛️ เอง";
+      elModeBtn.classList.toggle("btn-active", isBot);
+    }
     if (elFpsBtn) {
-      const cap = perfState.fpsCap || 0;
       elFpsBtn.textContent = cap > 0 ? `⚡ ${cap}` : "⚡ Full";
       elFpsBtn.classList.toggle("btn-active", cap > 0);
     }
     if (elDprBtn) {
-      const dpr = perfState.dprMode || "native";
       elDprBtn.textContent = dpr === "native" ? "📉 HD" : `📉 ${dpr}x`;
       elDprBtn.classList.toggle("btn-active", dpr !== "native");
     }
@@ -150,7 +156,7 @@
           pointer-events: auto;
           position: fixed;
           top: 4px;
-          right: 6px;
+          left: 6px;
           height: 22px;
           padding: 0 8px;
           border-radius: 11px;
@@ -176,6 +182,7 @@
           <span class="stat" id="ram" title="JS Heap RAM ของหน้าเว็บ">-- MB</span>
         </div>
         <div class="group">
+          <button class="btn" id="btn-mode" title="สลับโหมด ⚔️ เล่นเอง (Full/HD) ↔ 🤖 บอท (15FPS/0.75x)">⚔️ เล่นเอง</button>
           <button class="btn" id="btn-fps" title="จำกัด FPS โหมดบอท (Full / 30 / 15)">⚡ Full</button>
           <button class="btn" id="btn-dpr" title="ลดความละเอียดภาพ WebGL (HD / 1x / 0.75x)">📉 HD</button>
           <button class="btn" id="btn-reload" title="รีเฟรชหน้าเกม (Cmd+R)">🔄 รีเฟรช</button>
@@ -197,9 +204,11 @@
     elRam = shadow.getElementById("ram");
     elNet = shadow.getElementById("net");
     elMuteBtn = shadow.getElementById("btn-mute");
+    elModeBtn = shadow.getElementById("btn-mode");
     elFpsBtn = shadow.getElementById("btn-fps");
     elDprBtn = shadow.getElementById("btn-dpr");
 
+    elModeBtn.addEventListener("click", () => sendPerfCmd("TOGGLE_PROFILE"));
     elFpsBtn.addEventListener("click", () => sendPerfCmd("CYCLE_FPS"));
     elDprBtn.addEventListener("click", () => sendPerfCmd("CYCLE_DPR"));
     updatePerfButtons();

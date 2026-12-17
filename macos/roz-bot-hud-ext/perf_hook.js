@@ -197,6 +197,10 @@
     } else if (d.type === "CYCLE_DPR") {
       const next = dprMode === "native" ? "1" : dprMode === "1" ? "0.75" : "native";
       setDprMode(next);
+    } else if (d.type === "TOGGLE_PROFILE") {
+      const isBot = fpsCap === 15 && dprMode === "0.75";
+      setFpsCap(isBot ? 0 : 15);
+      setDprMode(isBot ? "native" : "0.75");
     } else if (d.type === "GET_STATE") {
       emitState();
     }

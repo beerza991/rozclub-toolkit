@@ -111,6 +111,17 @@
         dprMode = dprMode === "native" ? "1" : dprMode === "1" ? "0.75" : "native";
         try { localStorage.setItem(DPR_KEY, dprMode); } catch (_) {}
         try { window.dispatchEvent(new Event("resize")); } catch (_) {}
+      },
+      toggleProfile() {
+        const isBot = fpsCap === 15 && dprMode === "0.75";
+        fpsCap = isBot ? 0 : 15;
+        dprMode = isBot ? "native" : "0.75";
+        try {
+          localStorage.setItem(FPS_KEY, String(fpsCap));
+          localStorage.setItem(DPR_KEY, dprMode);
+        } catch (_) {}
+        applyRafHook();
+        try { window.dispatchEvent(new Event("resize")); } catch (_) {}
       }
     };
   }
@@ -167,11 +178,17 @@
     });
   }
 
-  let hostEl, elUptime, elFps, elStall, elRam, elNet, elMuteBtn, elFpsBtn, elDprBtn, barEl, pillEl, lockOverlayEl, lockStatsEl, dimBtnEl;
+  let hostEl, elUptime, elFps, elStall, elRam, elNet, elMuteBtn, elModeBtn, elFpsBtn, elDprBtn, barEl, pillEl, lockOverlayEl, lockStatsEl, dimBtnEl;
 
   function updatePerfButtons() {
     if (!window.__ROZ_PERF__) return;
     const st = window.__ROZ_PERF__.getState();
+    if (elModeBtn) {
+      const isBot = st.fpsCap === 15 && st.dprMode === "0.75";
+      const isPlay = st.fpsCap === 0 && st.dprMode === "native";
+      elModeBtn.textContent = isBot ? "🤖บอท" : isPlay ? "⚔️เล่นเอง" : "🎛️เอง";
+      elModeBtn.classList.toggle("btn-active", isBot);
+    }
     if (elFpsBtn) {
       elFpsBtn.textContent = st.fpsCap > 0 ? `⚡${st.fpsCap}` : "⚡Full";
       elFpsBtn.classList.toggle("btn-active", st.fpsCap > 0);
@@ -280,7 +297,7 @@
           touch-action: manipulation;
           position: fixed;
           top: 6px;
-          right: 6px;
+          left: 6px;
           height: 32px;
           padding: 0 12px;
           border-radius: 16px;
@@ -364,6 +381,7 @@
           <span class="stat" id="ram">-- MB</span>
         </div>
         <div class="group">
+          <button class="btn" id="btn-mode" title="สลับโหมด ⚔️ เล่นเอง ↔ 🤖 บอท">⚔️เล่นเอง</button>
           <button class="btn" id="btn-fps" title="จำกัด FPS โหมดบอท">⚡Full</button>
           <button class="btn" id="btn-dpr" title="ลดความละเอียด WebGL">📉HD</button>
           <button class="btn btn-lock" id="btn-lock">🔒 ล็อก</button>
@@ -402,9 +420,11 @@
     elRam = shadow.getElementById("ram");
     elNet = shadow.getElementById("net");
     elMuteBtn = shadow.getElementById("btn-mute");
+    elModeBtn = shadow.getElementById("btn-mode");
     elFpsBtn = shadow.getElementById("btn-fps");
     elDprBtn = shadow.getElementById("btn-dpr");
 
+    onTap(elModeBtn, () => { if (window.__ROZ_PERF__) { window.__ROZ_PERF__.toggleProfile(); updatePerfButtons(); } });
     onTap(elFpsBtn, () => { if (window.__ROZ_PERF__) { window.__ROZ_PERF__.cycleFps(); updatePerfButtons(); } });
     onTap(elDprBtn, () => { if (window.__ROZ_PERF__) { window.__ROZ_PERF__.cycleDpr(); updatePerfButtons(); } });
     updatePerfButtons();
