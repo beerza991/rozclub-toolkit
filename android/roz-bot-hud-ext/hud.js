@@ -3,6 +3,7 @@
 
   const START_TS = Date.now();
   const COLLAPSE_KEY = "roz_mobile_hud_collapsed";
+  const POS_KEY = "roz_mobile_hud_pos";
 
   let frames = 0;
   let lastFpsTime = performance.now();
@@ -11,8 +12,13 @@
   let isLocked = false;
   let dimLevel = 0; // 0 = สว่าง (0%), 1 = มืด (78%), 2 = มืดสุด (98%)
   let collapsed = false;
+  let hudPos = { x: 6, y: 6 };
   let perfState = { fps: null, fpsCap: 0, dprMode: "native", nativeDpr: 1, stalls: 0, gpuLost: false };
-  try { collapsed = localStorage.getItem(COLLAPSE_KEY) === "1"; } catch (_) {}
+  try {
+    collapsed = localStorage.getItem(COLLAPSE_KEY) === "1";
+    const sp = JSON.parse(localStorage.getItem(POS_KEY) || "null");
+    if (sp && typeof sp.x === "number" && typeof sp.y === "number") hudPos = sp;
+  } catch (_) {}
 
   window.addEventListener("roz-perf-state", (e) => {
     if (e && e.detail) {
@@ -91,6 +97,63 @@
     elMuteBtn.style.opacity = isMuted ? "0.65" : "1";
   }
 
+  function applyHudPos(clamp) {
+    if (!barEl || !pillEl) return;
+    if (clamp) {
+      const activeEl = collapsed ? pillEl : barEl;
+      const w = activeEl.offsetWidth || (collapsed ? 96 : 260);
+      const h = activeEl.offsetHeight || (collapsed ? 32 : 100);
+      const maxX = Math.max(4, (window.innerWidth || 360) - w - 4);
+      const maxY = Math.max(4, (window.innerHeight || 640) - h - 4);
+      hudPos.x = Math.min(Math.max(4, hudPos.x), maxX);
+      hudPos.y = Math.min(Math.max(4, hudPos.y), maxY);
+    }
+    barEl.style.left = Math.round(hudPos.x) + "px";
+    barEl.style.top = Math.round(hudPos.y) + "px";
+    pillEl.style.left = Math.round(hudPos.x) + "px";
+    pillEl.style.top = Math.round(hudPos.y) + "px";
+  }
+
+  function makeDraggable(handleEl, onTapAction) {
+    let dragging = false, moved = false, startX = 0, startY = 0, origX = 0, origY = 0;
+    handleEl.addEventListener("touchstart", (e) => { e.stopPropagation(); }, { passive: true });
+    handleEl.addEventListener("pointerdown", (e) => {
+      if (handleEl !== pillEl && e.target && e.target.closest && e.target.closest("button")) return;
+      e.stopPropagation();
+      dragging = true;
+      moved = false;
+      startX = e.clientX;
+      startY = e.clientY;
+      origX = hudPos.x;
+      origY = hudPos.y;
+      try { handleEl.setPointerCapture(e.pointerId); } catch (_) {}
+    });
+    handleEl.addEventListener("pointermove", (e) => {
+      if (!dragging) return;
+      const dx = e.clientX - startX;
+      const dy = e.clientY - startY;
+      if (!moved && Math.hypot(dx, dy) > 6) moved = true;
+      if (moved) {
+        e.preventDefault();
+        hudPos.x = origX + dx;
+        hudPos.y = origY + dy;
+        applyHudPos(true);
+      }
+    });
+    const endDrag = (e) => {
+      if (!dragging) return;
+      dragging = false;
+      try { handleEl.releasePointerCapture(e.pointerId); } catch (_) {}
+      if (moved) {
+        try { localStorage.setItem(POS_KEY, JSON.stringify({ x: Math.round(hudPos.x), y: Math.round(hudPos.y) })); } catch (_) {}
+      } else if (onTapAction) {
+        onTapAction(e);
+      }
+    };
+    handleEl.addEventListener("pointerup", endDrag);
+    handleEl.addEventListener("pointercancel", endDrag);
+  }
+
   function applyCollapseState() {
     if (!barEl || !pillEl) return;
     if (isLocked) {
@@ -100,6 +163,7 @@
     }
     barEl.style.display = collapsed ? "none" : "flex";
     pillEl.style.display = collapsed ? "flex" : "none";
+    applyHudPos(true);
   }
 
   function applyDimState() {
@@ -173,7 +237,7 @@
           box-shadow: 0 3px 12px rgba(0, 0, 0, 0.45);
         }
         .row { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; width: 100%; }
-        .row-head { justify-content: space-between; }
+        .row-head { justify-content: space-between; touch-action: none; cursor: move; }
         .group { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
         .dim-overlay {
           pointer-events: none;
@@ -219,7 +283,8 @@
         .btn-upd { border-color: rgba(255, 209, 92, 0.85); background: rgba(255, 209, 92, 0.2); color: #ffe082; display: none; }
         .pill {
           pointer-events: auto;
-          touch-action: manipulation;
+          touch-action: none;
+          cursor: move;
           position: fixed;
           top: 6px;
           left: 6px;
@@ -457,11 +522,13 @@
       try { localStorage.setItem(COLLAPSE_KEY, "1"); } catch (_) {}
       applyCollapseState();
     });
-    onTap(pillEl, () => {
+    makeDraggable(shadow.querySelector(".row-head"), null);
+    makeDraggable(pillEl, () => {
       collapsed = false;
       try { localStorage.setItem(COLLAPSE_KEY, "0"); } catch (_) {}
       applyCollapseState();
     });
+    window.addEventListener("resize", () => applyHudPos(true));
 
     const updBtn = shadow.getElementById("btn-upd");
     onTap(updBtn, () => {

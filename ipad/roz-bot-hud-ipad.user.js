@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         ROZ Bot HUD (iPad)
 // @namespace    com.local.rozclub.hud.ipad
-// @version      2.1
+// @version      2.2
 // @description  Mini HUD bar + Touch Lock + Eco FPS + DPR Cap for ROZ Club on iPad Safari
 // @match        *://*.rozclub.com/*
 // @run-at       document-start
@@ -14,8 +14,8 @@
 (() => {
   if (window.top !== window.self) return;
 
-  const VERSION = "v2.1";
-  const VER_NUM = "2.1";
+  const VERSION = "v2.2";
+  const VER_NUM = "2.2";
   const RAW_URL = "https://raw.githubusercontent.com/beerza991/rozclub-toolkit/main/ipad/roz-bot-hud-ipad.user.js";
   const ANDROID_UA = "Mozilla/5.0 (Linux; Android 13; SM-S918B) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36";
 
@@ -180,14 +180,20 @@
 
   const START_TS = Date.now();
   const COLLAPSE_KEY = "roz_ipad_hud_collapsed";
+  const POS_KEY = "roz_ipad_hud_pos";
 
   let frames = 0;
   let lastFpsTime = performance.now();
   let currentFps = 0;
   let isLocked = false;
-  let dimLevel = 0; // 0 = สว่าง (0%), 1 = มืด (78%), 2 = มืดสุด (98%)
+  let dimLevel = 0; // 0 = สว่าง (0%), 1 = มืด (78%), 2 = มืดสุด (90%)
   let collapsed = false;
-  try { collapsed = localStorage.getItem(COLLAPSE_KEY) === "1"; } catch (_) {}
+  let hudPos = { x: 10, y: 8 };
+  try {
+    collapsed = localStorage.getItem(COLLAPSE_KEY) === "1";
+    const sp = JSON.parse(localStorage.getItem(POS_KEY) || "null");
+    if (sp && typeof sp.x === "number" && typeof sp.y === "number") hudPos = sp;
+  } catch (_) {}
 
   function tick() {
     frames++;
@@ -253,6 +259,63 @@
     }
   }
 
+  function applyHudPos(clamp) {
+    if (!barEl || !pillEl) return;
+    if (clamp) {
+      const activeEl = collapsed ? pillEl : barEl;
+      const w = activeEl.offsetWidth || (collapsed ? 110 : 280);
+      const h = activeEl.offsetHeight || (collapsed ? 34 : 110);
+      const maxX = Math.max(4, (window.innerWidth || 768) - w - 4);
+      const maxY = Math.max(4, (window.innerHeight || 1024) - h - 4);
+      hudPos.x = Math.min(Math.max(4, hudPos.x), maxX);
+      hudPos.y = Math.min(Math.max(4, hudPos.y), maxY);
+    }
+    barEl.style.left = Math.round(hudPos.x) + "px";
+    barEl.style.top = Math.round(hudPos.y) + "px";
+    pillEl.style.left = Math.round(hudPos.x) + "px";
+    pillEl.style.top = Math.round(hudPos.y) + "px";
+  }
+
+  function makeDraggable(handleEl, onTapAction) {
+    let dragging = false, moved = false, startX = 0, startY = 0, origX = 0, origY = 0;
+    handleEl.addEventListener("touchstart", (e) => { e.stopPropagation(); }, { passive: true });
+    handleEl.addEventListener("pointerdown", (e) => {
+      if (handleEl !== pillEl && e.target && e.target.closest && e.target.closest("button")) return;
+      e.stopPropagation();
+      dragging = true;
+      moved = false;
+      startX = e.clientX;
+      startY = e.clientY;
+      origX = hudPos.x;
+      origY = hudPos.y;
+      try { handleEl.setPointerCapture(e.pointerId); } catch (_) {}
+    });
+    handleEl.addEventListener("pointermove", (e) => {
+      if (!dragging) return;
+      const dx = e.clientX - startX;
+      const dy = e.clientY - startY;
+      if (!moved && Math.hypot(dx, dy) > 6) moved = true;
+      if (moved) {
+        e.preventDefault();
+        hudPos.x = origX + dx;
+        hudPos.y = origY + dy;
+        applyHudPos(true);
+      }
+    });
+    const endDrag = (e) => {
+      if (!dragging) return;
+      dragging = false;
+      try { handleEl.releasePointerCapture(e.pointerId); } catch (_) {}
+      if (moved) {
+        try { localStorage.setItem(POS_KEY, JSON.stringify({ x: Math.round(hudPos.x), y: Math.round(hudPos.y) })); } catch (_) {}
+      } else if (onTapAction) {
+        onTapAction(e);
+      }
+    };
+    handleEl.addEventListener("pointerup", endDrag);
+    handleEl.addEventListener("pointercancel", endDrag);
+  }
+
   function applyCollapseState() {
     if (!barEl || !pillEl) return;
     if (isLocked) {
@@ -262,6 +325,7 @@
     }
     barEl.style.display = collapsed ? "none" : "flex";
     pillEl.style.display = collapsed ? "flex" : "none";
+    applyHudPos(true);
   }
 
   function applyDimState() {
@@ -336,7 +400,7 @@
           box-shadow: 0 3px 14px rgba(0, 0, 0, 0.45);
         }
         .row { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; width: 100%; }
-        .row-head { justify-content: space-between; }
+        .row-head { justify-content: space-between; touch-action: none; cursor: move; }
         .group { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; }
         .dim-overlay {
           pointer-events: none;
@@ -382,7 +446,8 @@
         .btn-upd { border-color: rgba(255, 209, 92, 0.85); background: rgba(255, 209, 92, 0.18); color: #ffe082; }
         .pill {
           pointer-events: auto;
-          touch-action: manipulation;
+          touch-action: none;
+          cursor: move;
           position: fixed;
           top: 8px;
           left: 10px;
@@ -640,11 +705,13 @@
       applyCollapseState();
     });
 
-    onTap(pillEl, () => {
+    makeDraggable(shadow.querySelector(".row-head"), null);
+    makeDraggable(pillEl, () => {
       collapsed = false;
       try { localStorage.setItem(COLLAPSE_KEY, "0"); } catch (_) {}
       applyCollapseState();
     });
+    window.addEventListener("resize", () => applyHudPos(true));
 
     applyLockState();
   }
