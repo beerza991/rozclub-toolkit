@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         ROZ Bot HUD (iPad)
 // @namespace    com.local.rozclub.hud.ipad
-// @version      2.2
+// @version      2.3
 // @description  Mini HUD bar + Touch Lock + Eco FPS + DPR Cap for ROZ Club on iPad Safari
 // @match        *://*.rozclub.com/*
 // @run-at       document-start
@@ -14,8 +14,8 @@
 (() => {
   if (window.top !== window.self) return;
 
-  const VERSION = "v2.2";
-  const VER_NUM = "2.2";
+  const VERSION = "v2.3";
+  const VER_NUM = "2.3";
   const RAW_URL = "https://raw.githubusercontent.com/beerza991/rozclub-toolkit/main/ipad/roz-bot-hud-ipad.user.js";
   const ANDROID_UA = "Mozilla/5.0 (Linux; Android 13; SM-S918B) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36";
 
@@ -24,6 +24,26 @@
     window.__ROZ_PERF_HOOKED = true;
     const FPS_KEY = "roz_fps_cap";
     const DPR_KEY = "roz_dpr_mode";
+    const NOFS_KEY = "roz_ipad_nofs";
+    let blockFs = true;
+    try {
+      const sn = localStorage.getItem(NOFS_KEY);
+      if (sn === "0") blockFs = false;
+    } catch (_) {}
+    const origReqFS = Element.prototype.requestFullscreen;
+    const origWebkitReqFS = Element.prototype.webkitRequestFullscreen;
+    function guardedReqFS() {
+      if (blockFs) return Promise.resolve();
+      return origReqFS ? origReqFS.apply(this, arguments) : Promise.resolve();
+    }
+    function guardedWebkitReqFS() {
+      if (blockFs) return Promise.resolve();
+      return origWebkitReqFS ? origWebkitReqFS.apply(this, arguments) : Promise.resolve();
+    }
+    try {
+      if (origReqFS) Element.prototype.requestFullscreen = guardedReqFS;
+      if (origWebkitReqFS) Element.prototype.webkitRequestFullscreen = guardedWebkitReqFS;
+    } catch (_) {}
     const origRAF = window.requestAnimationFrame.bind(window);
     const origCAF = window.cancelAnimationFrame.bind(window);
     const nativeDpr = window.devicePixelRatio || 1;
@@ -129,7 +149,18 @@
         } catch (_) {}
         applyRafHook();
         try { window.dispatchEvent(new Event("resize")); } catch (_) {}
-      }
+      },
+      toggleNoFs() {
+        blockFs = !blockFs;
+        try { localStorage.setItem(NOFS_KEY, blockFs ? "1" : "0"); } catch (_) {}
+        if (blockFs) {
+          try {
+            if (document.fullscreenElement && document.exitFullscreen) document.exitFullscreen();
+            else if (document.webkitFullscreenElement && document.webkitExitFullscreen) document.webkitExitFullscreen();
+          } catch (_) {}
+        }
+      },
+      isNoFs() { return blockFs; }
     };
   }
   installPerfHook();
@@ -227,7 +258,7 @@
     });
   }
 
-  let hostEl, elUptime, elFps, elStall, elNet, elModeBtn, elFpsBtn, elDprBtn, barEl, pillEl, dimOverlayEl, lockOverlayEl, lockStatsEl, dimBtnEl, dimHudBtnEl, updBtnEl;
+  let hostEl, elUptime, elFps, elStall, elNet, elModeBtn, elFpsBtn, elDprBtn, elNoFsBtn, barEl, pillEl, dimOverlayEl, lockOverlayEl, lockStatsEl, dimBtnEl, dimHudBtnEl, updBtnEl;
 
   function cmpVer(a, b) {
     const pa = String(a).split(".").map(Number);
@@ -256,6 +287,11 @@
     if (elDprBtn) {
       elDprBtn.textContent = st.dprMode === "native" ? "📉HD" : `📉${st.dprMode}x`;
       elDprBtn.classList.toggle("btn-active", st.dprMode !== "native");
+    }
+    if (elNoFsBtn && window.__ROZ_PERF__.isNoFs) {
+      const nofs = window.__ROZ_PERF__.isNoFs();
+      elNoFsBtn.textContent = nofs ? "🛡️ กันเด้ง" : "⛶ เต็มจอ";
+      elNoFsBtn.classList.toggle("btn-active", nofs);
     }
   }
 
@@ -541,6 +577,7 @@
           <button class="btn" id="btn-mode" title="สลับโหมด ⚔️ เล่นเอง ↔ 🤖 บอท">⚔️ เล่นเอง</button>
           <button class="btn" id="btn-fps" title="จำกัด FPS โหมดบอท">⚡Full</button>
           <button class="btn" id="btn-dpr" title="ลดความละเอียด WebGL">📉HD</button>
+          <button class="btn" id="btn-nofs" title="กัน Safari เข้า Fullscreen (แก้เด้งเตือนคีย์บอร์ด)">🛡️ กันเด้ง</button>
         </div>
         <div class="row">
           <button class="btn" id="btn-dim-hud" title="หรี่จอ 3 ระดับ (สว่าง / มืด / มืดสุด)">🌙 หรี่จอ</button>
@@ -583,11 +620,13 @@
     elModeBtn = shadow.getElementById("btn-mode");
     elFpsBtn = shadow.getElementById("btn-fps");
     elDprBtn = shadow.getElementById("btn-dpr");
+    elNoFsBtn = shadow.getElementById("btn-nofs");
     updBtnEl = shadow.getElementById("btn-upd");
 
     onTap(elModeBtn, () => { if (window.__ROZ_PERF__) { window.__ROZ_PERF__.toggleProfile(); updatePerfButtons(); } });
     onTap(elFpsBtn, () => { if (window.__ROZ_PERF__) { window.__ROZ_PERF__.cycleFps(); updatePerfButtons(); } });
     onTap(elDprBtn, () => { if (window.__ROZ_PERF__) { window.__ROZ_PERF__.cycleDpr(); updatePerfButtons(); } });
+    onTap(elNoFsBtn, () => { if (window.__ROZ_PERF__) { window.__ROZ_PERF__.toggleNoFs(); updatePerfButtons(); } });
     updatePerfButtons();
 
     const blockEvt = (e) => {
