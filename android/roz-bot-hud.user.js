@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         ROZ Bot HUD (Mobile)
 // @namespace    com.local.rozclub.hud
-// @version      1.6
+// @version      1.7
 // @description  Mini HUD bar + Touch Lock + Eco FPS + DPR Cap + Auto-Update for ROZ Club on mobile
 // @match        *://*.rozclub.com/*
 // @run-at       document-start
@@ -129,7 +129,7 @@
   }
   installPerfHook();
 
-  const VERSION = "1.6";
+  const VERSION = "1.7";
   const RAW_URL = "https://raw.githubusercontent.com/beerza991/rozclub-toolkit/main/android/roz-bot-hud.user.js";
   const START_TS = Date.now();
   const COLLAPSE_KEY = "roz_mobile_hud_collapsed";
@@ -696,6 +696,7 @@
   function liftInputForKeyboard(target) {
     if (!target || !(target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement)) return;
     if (target.closest && target.closest("#roz-mobile-hud-host")) return;
+    try { screen.orientation && screen.orientation.unlock && screen.orientation.unlock(); } catch (_) {}
     resetLift();
     const rect = target.getBoundingClientRect();
     if (rect.top > 90) {
