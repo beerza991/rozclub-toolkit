@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         ROZ Bot HUD (iPad)
 // @namespace    com.local.rozclub.hud.ipad
-// @version      1.9
+// @version      2.0
 // @description  Mini HUD bar + Touch Lock + Eco FPS + DPR Cap for ROZ Club on iPad Safari
 // @match        *://*.rozclub.com/*
 // @run-at       document-start
@@ -14,7 +14,7 @@
 (() => {
   if (window.top !== window.self) return;
 
-  const VERSION = "v1.9";
+  const VERSION = "v2.0";
   const ANDROID_UA = "Mozilla/5.0 (Linux; Android 13; SM-S918B) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36";
 
   function installPerfHook() {
@@ -183,7 +183,7 @@
   let lastFpsTime = performance.now();
   let currentFps = 0;
   let isLocked = false;
-  let isDimmed = false;
+  let dimLevel = 0; // 0 = สว่าง (0%), 1 = มืด (78%), 2 = มืดสุด (98%)
   let collapsed = false;
   try { collapsed = localStorage.getItem(COLLAPSE_KEY) === "1"; } catch (_) {}
 
@@ -219,7 +219,7 @@
     });
   }
 
-  let hostEl, elUptime, elFps, elStall, elNet, elModeBtn, elFpsBtn, elDprBtn, barEl, pillEl, lockOverlayEl, lockStatsEl, dimBtnEl;
+  let hostEl, elUptime, elFps, elStall, elNet, elModeBtn, elFpsBtn, elDprBtn, barEl, pillEl, dimOverlayEl, lockOverlayEl, lockStatsEl, dimBtnEl, dimHudBtnEl;
 
   function updatePerfButtons() {
     if (!window.__ROZ_PERF__) return;
@@ -251,13 +251,36 @@
     pillEl.style.display = collapsed ? "flex" : "none";
   }
 
+  function applyDimState() {
+    if (dimOverlayEl) {
+      if (dimLevel === 0) {
+        dimOverlayEl.style.display = "none";
+      } else {
+        dimOverlayEl.style.display = "block";
+        dimOverlayEl.style.background = dimLevel === 2 ? "rgba(0, 0, 0, 0.98)" : "rgba(0, 0, 0, 0.78)";
+      }
+    }
+    const label = dimLevel === 0 ? "☀️ สว่าง" : dimLevel === 1 ? "🌙 มืด" : "🌑 มืดสุด";
+    const active = dimLevel > 0;
+    if (dimBtnEl) {
+      dimBtnEl.textContent = label;
+      dimBtnEl.classList.toggle("btn-active", active);
+    }
+    if (dimHudBtnEl) {
+      dimHudBtnEl.textContent = dimLevel === 0 ? "🌙 หรี่จอ" : label;
+      dimHudBtnEl.classList.toggle("btn-active", active);
+    }
+  }
+
+  function cycleDim() {
+    dimLevel = (dimLevel + 1) % 3;
+    applyDimState();
+  }
+
   function applyLockState() {
     if (!lockOverlayEl) return;
     lockOverlayEl.style.display = isLocked ? "flex" : "none";
-    lockOverlayEl.style.background = isDimmed ? "rgba(0, 0, 0, 0.78)" : "rgba(0, 0, 0, 0.18)";
-    if (dimBtnEl) {
-      dimBtnEl.textContent = isDimmed ? "☀️ สว่าง" : "🌙 หรี่จอ";
-    }
+    applyDimState();
     applyCollapseState();
   }
 
@@ -283,19 +306,34 @@
         .bar {
           pointer-events: auto;
           touch-action: manipulation;
-          min-height: 34px;
-          padding: 4px 10px;
+          position: fixed;
+          top: 8px;
+          left: 10px;
+          z-index: 3;
+          max-width: min(320px, 48vw);
+          padding: 6px 8px;
           background: rgba(18, 18, 22, 0.92);
-          border-bottom: 1px solid rgba(245, 130, 48, 0.5);
+          border: 1px solid rgba(245, 130, 48, 0.65);
+          border-radius: 10px;
           color: #f2f2f7;
           font-size: 12px;
           display: flex;
-          align-items: center;
-          justify-content: space-between;
-          gap: 8px;
-          flex-wrap: wrap;
+          flex-direction: column;
+          gap: 5px;
+          box-shadow: 0 3px 14px rgba(0, 0, 0, 0.45);
         }
-        .group { display: flex; align-items: center; gap: 7px; white-space: nowrap; }
+        .row { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; width: 100%; }
+        .row-head { justify-content: space-between; }
+        .group { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; }
+        .dim-overlay {
+          pointer-events: none;
+          position: fixed;
+          inset: 0;
+          width: 100vw;
+          height: 100vh;
+          display: none;
+          z-index: 1;
+        }
         .badge {
           font-weight: 700;
           color: #ffd866;
@@ -334,6 +372,7 @@
           position: fixed;
           top: 8px;
           left: 10px;
+          z-index: 3;
           height: 34px;
           padding: 0 14px;
           border-radius: 17px;
@@ -358,8 +397,8 @@
           align-items: center;
           justify-content: flex-start;
           padding-top: 18px;
-          background: rgba(0, 0, 0, 0.18);
-          z-index: 2147483647;
+          background: rgba(0, 0, 0, 0.14);
+          z-index: 2;
         }
         .lock-card {
           background: rgba(18, 18, 22, 0.92);
@@ -407,22 +446,28 @@
         }
         .unlock-text { position: relative; z-index: 1; }
       </style>
+      <div class="dim-overlay" id="dim-overlay"></div>
       <div class="bar" id="bar">
-        <div class="group">
-          <span class="badge">📱 ROZ ${VERSION}</span>
-          <span class="stat" id="net">🟢</span>
-          <span class="stat" id="uptime">⏱ 0m</span>
-          <span class="stat" id="fps">-- FPS</span>
-          <span class="stat" id="stall" title="กระตุกใน 1 นาที">⚡0</span>
+        <div class="row row-head">
+          <div class="group">
+            <span class="badge">📱 ROZ ${VERSION}</span>
+            <span class="stat" id="net">🟢</span>
+            <span class="stat" id="uptime">⏱ 0m</span>
+            <span class="stat" id="fps">-- FPS</span>
+            <span class="stat" id="stall" title="กระตุกใน 1 นาที">⚡0</span>
+          </div>
+          <button class="btn" id="btn-hide" style="height:26px;min-width:26px;padding:0 7px;">−</button>
         </div>
-        <div class="group">
+        <div class="row">
           <button class="btn" id="btn-mode" title="สลับโหมด ⚔️ เล่นเอง ↔ 🤖 บอท">⚔️ เล่นเอง</button>
           <button class="btn" id="btn-fps" title="จำกัด FPS โหมดบอท">⚡Full</button>
           <button class="btn" id="btn-dpr" title="ลดความละเอียด WebGL">📉HD</button>
+        </div>
+        <div class="row">
+          <button class="btn" id="btn-dim-hud" title="หรี่จอ 3 ระดับ (สว่าง / มืด / มืดสุด)">🌙 หรี่จอ</button>
           <button class="btn btn-lock" id="btn-lock">🔒 ล็อก</button>
           <button class="btn" id="btn-reload">🔄 รีเฟรช</button>
           <button class="btn btn-hard" id="btn-hard">🧹 Hard</button>
-          <button class="btn" id="btn-hide">−</button>
         </div>
       </div>
       <button class="pill" id="pill">📱 ROZ ${VERSION}</button>
@@ -446,9 +491,11 @@
 
     barEl = shadow.getElementById("bar");
     pillEl = shadow.getElementById("pill");
+    dimOverlayEl = shadow.getElementById("dim-overlay");
     lockOverlayEl = shadow.getElementById("lock-overlay");
     lockStatsEl = shadow.getElementById("lock-stats");
     dimBtnEl = shadow.getElementById("btn-dim");
+    dimHudBtnEl = shadow.getElementById("btn-dim-hud");
     elUptime = shadow.getElementById("uptime");
     elFps = shadow.getElementById("fps");
     elStall = shadow.getElementById("stall");
@@ -477,10 +524,8 @@
       applyLockState();
     });
 
-    onTap(dimBtnEl, () => {
-      isDimmed = !isDimmed;
-      applyLockState();
-    });
+    onTap(dimBtnEl, cycleDim);
+    onTap(dimHudBtnEl, cycleDim);
 
     const unlockBtn = shadow.getElementById("btn-unlock");
     const unlockFill = shadow.getElementById("unlock-fill");
@@ -510,7 +555,6 @@
       holdTimer = setTimeout(() => {
         cancelHold();
         isLocked = false;
-        isDimmed = false;
         applyLockState();
       }, HOLD_MS);
       holdAnim = requestAnimationFrame(step);

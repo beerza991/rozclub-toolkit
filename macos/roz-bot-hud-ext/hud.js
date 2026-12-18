@@ -12,6 +12,7 @@
   let lastFpsTime = performance.now();
   let currentFps = 0;
   let isMuted = false;
+  let dimLevel = 0; // 0 = สว่าง (0%), 1 = มืด (78%), 2 = มืดสุด (98%)
   let collapsed = false;
   let perfState = { fps: null, fpsCap: 0, dprMode: "native", nativeDpr: 1, stalls: 0, gpuLost: false };
   try { collapsed = localStorage.getItem(COLLAPSE_KEY) === "1"; } catch (_) {}
@@ -64,7 +65,23 @@
   }
 
   // UI refs
-  let elUptime, elFps, elStall, elRam, elNet, elMuteBtn, elModeBtn, elFpsBtn, elDprBtn, barEl, pillEl;
+  let elUptime, elFps, elStall, elRam, elNet, elMuteBtn, elDimBtn, elModeBtn, elFpsBtn, elDprBtn, barEl, pillEl, dimOverlayEl;
+
+  function applyDimState() {
+    if (dimOverlayEl) {
+      if (dimLevel === 0) {
+        dimOverlayEl.style.display = "none";
+      } else {
+        dimOverlayEl.style.display = "block";
+        dimOverlayEl.style.background = dimLevel === 2 ? "rgba(0, 0, 0, 0.98)" : "rgba(0, 0, 0, 0.78)";
+      }
+    }
+    if (elDimBtn) {
+      const label = dimLevel === 0 ? "🌙 หรี่จอ" : dimLevel === 1 ? "🌙 มืด" : "🌑 มืดสุด";
+      elDimBtn.textContent = label;
+      elDimBtn.classList.toggle("btn-active", dimLevel > 0);
+    }
+  }
 
   function updatePerfButtons() {
     const cap = perfState.fpsCap || 0;
@@ -110,18 +127,34 @@
         * { box-sizing: border-box; font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", sans-serif; user-select: none; }
         .bar {
           pointer-events: auto;
-          height: 26px;
-          padding: 0 8px;
+          position: fixed;
+          top: 4px;
+          left: 6px;
+          z-index: 3;
+          max-width: min(330px, 48vw);
+          padding: 5px 7px;
           background: rgba(18, 18, 22, 0.92);
-          border-bottom: 1px solid rgba(245, 130, 48, 0.45);
+          border: 1px solid rgba(245, 130, 48, 0.65);
+          border-radius: 10px;
           color: #f2f2f7;
-          font-size: 12px;
+          font-size: 11.5px;
           display: flex;
-          align-items: center;
-          justify-content: space-between;
-          gap: 8px;
+          flex-direction: column;
+          gap: 4px;
+          box-shadow: 0 3px 12px rgba(0, 0, 0, 0.45);
         }
-        .group { display: flex; align-items: center; gap: 8px; white-space: nowrap; }
+        .row { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; width: 100%; }
+        .row-head { justify-content: space-between; }
+        .group { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; }
+        .dim-overlay {
+          pointer-events: none;
+          position: fixed;
+          inset: 0;
+          width: 100vw;
+          height: 100vh;
+          display: none;
+          z-index: 1;
+        }
         .badge {
           font-weight: 700;
           color: #ffd866;
@@ -158,6 +191,7 @@
           position: fixed;
           top: 4px;
           left: 6px;
+          z-index: 3;
           height: 22px;
           padding: 0 8px;
           border-radius: 11px;
@@ -173,24 +207,30 @@
         }
         .pill:hover { background: rgba(38, 24, 18, 0.96); }
       </style>
+      <div class="dim-overlay" id="dim-overlay"></div>
       <div class="bar" id="bar">
-        <div class="group">
-          <span class="badge">${BADGE} จอ ${NUM}</span>
-          <span class="stat" id="net" title="สถานะการเชื่อมต่อ">🟢</span>
-          <span class="stat" id="uptime" title="เวลาที่เปิดจอนี้">⏱ 0m</span>
-          <span class="stat" id="fps" title="เฟรมเรตเรียลไทม์">-- FPS</span>
-          <span class="stat" id="stall" title="อาการกระตุก (>50ms) ใน 1 นาทีล่าสุด">⚡ 0</span>
-          <span class="stat" id="ram" title="JS Heap RAM ของหน้าเว็บ">-- MB</span>
+        <div class="row row-head">
+          <div class="group">
+            <span class="badge">${BADGE} จอ ${NUM}</span>
+            <span class="stat" id="net" title="สถานะการเชื่อมต่อ">🟢</span>
+            <span class="stat" id="uptime" title="เวลาที่เปิดจอนี้">⏱ 0m</span>
+            <span class="stat" id="fps" title="เฟรมเรตเรียลไทม์">-- FPS</span>
+            <span class="stat" id="stall" title="อาการกระตุก (>50ms) ใน 1 นาทีล่าสุด">⚡ 0</span>
+            <span class="stat" id="ram" title="JS Heap RAM ของหน้าเว็บ">-- MB</span>
+          </div>
+          <button class="btn" id="btn-hide" title="พับเก็บแถบ">−</button>
         </div>
-        <div class="group">
+        <div class="row">
           <button class="btn" id="btn-mode" title="สลับโหมด ⚔️ เล่นเอง (Full/HD) ↔ 🤖 บอท (10FPS/0.5x)">⚔️ เล่นเอง</button>
           <button class="btn" id="btn-fps" title="จำกัด FPS โหมดบอท (Full / 30 / 15 / 10)">⚡ Full</button>
           <button class="btn" id="btn-dpr" title="ลดความละเอียดภาพ WebGL (HD / 1x / 0.75x / 0.5x)">📉 HD</button>
+        </div>
+        <div class="row">
+          <button class="btn" id="btn-dim-hud" title="หรี่จอ 3 ระดับ (สว่าง / มืด / มืดสุด)">🌙 หรี่จอ</button>
           <button class="btn" id="btn-reload" title="รีเฟรชหน้าเกม (Cmd+R)">🔄 รีเฟรช</button>
           <button class="btn btn-hard" id="btn-hard" title="ล้างแคชแล้วรีเฟรช (Hard Reload)">🧹 Hard</button>
           <button class="btn" id="btn-mute" title="เปิด/ปิดเสียงเฉพาะจอนี้">🔊</button>
           <button class="btn btn-upd" id="btn-upd" title="มีเวอร์ชันใหม่บน GitHub">🆕</button>
-          <button class="btn" id="btn-hide" title="พับเก็บแถบ">−</button>
         </div>
       </div>
       <div class="pill" id="pill" title="คลิกเพื่อเปิดแถบควบคุม">${BADGE} จอ ${NUM}</div>
@@ -200,15 +240,20 @@
 
     barEl = shadow.getElementById("bar");
     pillEl = shadow.getElementById("pill");
+    dimOverlayEl = shadow.getElementById("dim-overlay");
     elUptime = shadow.getElementById("uptime");
     elFps = shadow.getElementById("fps");
     elStall = shadow.getElementById("stall");
     elRam = shadow.getElementById("ram");
     elNet = shadow.getElementById("net");
     elMuteBtn = shadow.getElementById("btn-mute");
+    elDimBtn = shadow.getElementById("btn-dim-hud");
     elModeBtn = shadow.getElementById("btn-mode");
     elFpsBtn = shadow.getElementById("btn-fps");
     elDprBtn = shadow.getElementById("btn-dpr");
+
+    elDimBtn.addEventListener("click", () => { dimLevel = (dimLevel + 1) % 3; applyDimState(); });
+    applyDimState();
 
     elModeBtn.addEventListener("click", () => sendPerfCmd("TOGGLE_PROFILE"));
     elFpsBtn.addEventListener("click", () => sendPerfCmd("CYCLE_FPS"));
