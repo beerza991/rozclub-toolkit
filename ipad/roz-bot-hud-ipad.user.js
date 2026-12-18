@@ -257,7 +257,7 @@
         dimOverlayEl.style.display = "none";
       } else {
         dimOverlayEl.style.display = "block";
-        dimOverlayEl.style.background = dimLevel === 2 ? "rgba(0, 0, 0, 0.98)" : "rgba(0, 0, 0, 0.78)";
+        dimOverlayEl.style.background = dimLevel === 2 ? "rgba(0, 0, 0, 0.90)" : "rgba(0, 0, 0, 0.78)";
       }
     }
     const label = dimLevel === 0 ? "☀️ สว่าง" : dimLevel === 1 ? "🌙 มืด" : "🌑 มืดสุด";

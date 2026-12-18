@@ -108,7 +108,7 @@
         dimOverlayEl.style.display = "none";
       } else {
         dimOverlayEl.style.display = "block";
-        dimOverlayEl.style.background = dimLevel === 2 ? "rgba(0, 0, 0, 0.98)" : "rgba(0, 0, 0, 0.78)";
+        dimOverlayEl.style.background = dimLevel === 2 ? "rgba(0, 0, 0, 0.90)" : "rgba(0, 0, 0, 0.78)";
       }
     }
     const label = dimLevel === 0 ? "☀️ สว่าง" : dimLevel === 1 ? "🌙 มืด" : "🌑 มืดสุด";
@@ -480,7 +480,7 @@
       const lastCheck = parseInt(localStorage.getItem(UPD_TS_KEY) || "0", 10);
       const cachedVer = localStorage.getItem(UPD_VER_KEY) || "";
       if (cachedVer) showUpdateIfAny(cachedVer);
-      if (Date.now() - lastCheck > 86400000 && typeof chrome !== "undefined" && chrome.runtime && chrome.runtime.sendMessage) {
+      if (Date.now() - lastCheck > 3600000 && typeof chrome !== "undefined" && chrome.runtime && chrome.runtime.sendMessage) {
         chrome.runtime.sendMessage({ type: "CHECK_UPDATE" }, (res) => {
           try {
             localStorage.setItem(UPD_TS_KEY, String(Date.now()));
