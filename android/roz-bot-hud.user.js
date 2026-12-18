@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         ROZ Bot HUD (Mobile)
 // @namespace    com.local.rozclub.hud
-// @version      1.5
-// @description  Mini HUD bar + Touch Lock + Eco FPS + DPR Cap for ROZ Club on mobile
+// @version      1.6
+// @description  Mini HUD bar + Touch Lock + Eco FPS + DPR Cap + Auto-Update for ROZ Club on mobile
 // @match        *://*.rozclub.com/*
 // @run-at       document-start
 // @inject-into  page
@@ -129,6 +129,8 @@
   }
   installPerfHook();
 
+  const VERSION = "1.6";
+  const RAW_URL = "https://raw.githubusercontent.com/beerza991/rozclub-toolkit/main/android/roz-bot-hud.user.js";
   const START_TS = Date.now();
   const COLLAPSE_KEY = "roz_mobile_hud_collapsed";
 
@@ -180,7 +182,7 @@
     });
   }
 
-  let hostEl, elUptime, elFps, elStall, elRam, elNet, elMuteBtn, elModeBtn, elFpsBtn, elDprBtn, barEl, pillEl, dimOverlayEl, lockOverlayEl, lockStatsEl, dimBtnEl, dimHudBtnEl;
+  let hostEl, elUptime, elFps, elStall, elRam, elNet, elModeBtn, elFpsBtn, elDprBtn, barEl, pillEl, dimOverlayEl, lockOverlayEl, lockStatsEl, dimBtnEl, dimHudBtnEl, updBtnEl;
 
   function updatePerfButtons() {
     if (!window.__ROZ_PERF__) return;
@@ -205,6 +207,17 @@
     if (!elMuteBtn) return;
     elMuteBtn.textContent = isMuted ? "🔇" : "🔊";
     elMuteBtn.style.opacity = isMuted ? "0.65" : "1";
+  }
+
+  function cmpVer(a, b) {
+    const pa = String(a).split(".").map(Number);
+    const pb = String(b).split(".").map(Number);
+    for (let i = 0; i < Math.max(pa.length, pb.length); i++) {
+      const na = pa[i] || 0, nb = pb[i] || 0;
+      if (na > nb) return 1;
+      if (na < nb) return -1;
+    }
+    return 0;
   }
 
   function applyCollapseState() {
@@ -332,6 +345,7 @@
         .btn-hard { border-color: rgba(255, 160, 64, 0.6); color: #ffd299; }
         .btn-lock { border-color: rgba(90, 210, 120, 0.65); color: #9cf5b2; }
         .btn-active { border-color: rgba(82, 224, 122, 0.8); background: rgba(82, 224, 122, 0.22); color: #9cf5b2; }
+        .btn-upd { border-color: rgba(255, 209, 92, 0.85); background: rgba(255, 209, 92, 0.18); color: #ffe082; }
         .pill {
           pointer-events: auto;
           touch-action: manipulation;
@@ -416,7 +430,7 @@
       <div class="bar" id="bar">
         <div class="row row-head">
           <div class="group">
-            <span class="badge">📱 ROZ</span>
+            <span class="badge">📱 ROZ v${VERSION}</span>
             <span class="stat" id="net">🟢</span>
             <span class="stat" id="uptime">⏱ 0m</span>
             <span class="stat" id="fps">-- FPS</span>
@@ -435,7 +449,7 @@
           <button class="btn btn-lock" id="btn-lock">🔒 ล็อก</button>
           <button class="btn" id="btn-reload">🔄</button>
           <button class="btn btn-hard" id="btn-hard">🧹</button>
-          <button class="btn" id="btn-mute">🔊</button>
+          <button class="btn" id="btn-upd" title="เช็กอัปเดตจาก GitHub">⬆️</button>
         </div>
       </div>
       <button class="pill" id="pill">📱 ROZ</button>
@@ -468,10 +482,10 @@
     elStall = shadow.getElementById("stall");
     elRam = shadow.getElementById("ram");
     elNet = shadow.getElementById("net");
-    elMuteBtn = shadow.getElementById("btn-mute");
     elModeBtn = shadow.getElementById("btn-mode");
     elFpsBtn = shadow.getElementById("btn-fps");
     elDprBtn = shadow.getElementById("btn-dpr");
+    updBtnEl = shadow.getElementById("btn-upd");
 
     onTap(elModeBtn, () => { if (window.__ROZ_PERF__) { window.__ROZ_PERF__.toggleProfile(); updatePerfButtons(); } });
     onTap(elFpsBtn, () => { if (window.__ROZ_PERF__) { window.__ROZ_PERF__.cycleFps(); updatePerfButtons(); } });
@@ -555,16 +569,45 @@
         location.replace(u.toString());
       }
     });
-    onTap(elMuteBtn, () => {
-      if (typeof chrome !== "undefined" && chrome.runtime && chrome.runtime.sendMessage) {
-        chrome.runtime.sendMessage({ type: "TOGGLE_MUTE" }, (res) => {
-          if (res && typeof res.muted === "boolean") {
-            isMuted = res.muted;
-            updateMuteIcon();
-          }
-        });
+    let latestVerFound = "";
+    async function checkForUpdate(manual) {
+      if (manual && latestVerFound) {
+        window.open(RAW_URL, "_blank");
+        return;
       }
-    });
+      if (manual && updBtnEl) updBtnEl.textContent = "⏳";
+      try {
+        const res = await fetch(RAW_URL + "?t=" + Date.now(), { cache: "no-store" });
+        if (!res.ok) throw new Error("http");
+        const txt = await res.text();
+        const m = txt.match(/@version\s+([0-9.]+)/);
+        const latest = m ? m[1] : VERSION;
+        if (cmpVer(latest, VERSION) > 0) {
+          latestVerFound = latest;
+          if (updBtnEl) {
+            updBtnEl.textContent = `🆕 v${latest}`;
+            updBtnEl.classList.add("btn-upd");
+          }
+          if (manual) window.open(RAW_URL, "_blank");
+        } else if (manual && updBtnEl) {
+          updBtnEl.textContent = "✅ ล่าสุด";
+          setTimeout(() => { if (updBtnEl && !latestVerFound) updBtnEl.textContent = "⬆️"; }, 2000);
+        }
+      } catch (_) {
+        if (manual) {
+          if (updBtnEl) updBtnEl.textContent = "⬆️";
+          window.open(RAW_URL, "_blank");
+        }
+      }
+    }
+    onTap(updBtnEl, () => checkForUpdate(true));
+    try {
+      const lastUpdCheck = parseInt(localStorage.getItem("roz_us_upd_ts") || "0", 10);
+      if (Date.now() - lastUpdCheck > 3600000) {
+        localStorage.setItem("roz_us_upd_ts", String(Date.now()));
+        checkForUpdate(false);
+      }
+    } catch (_) {}
     onTap(shadow.getElementById("btn-hide"), () => {
       collapsed = true;
       try { localStorage.setItem(COLLAPSE_KEY, "1"); } catch (_) {}

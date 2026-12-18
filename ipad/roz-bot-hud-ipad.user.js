@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         ROZ Bot HUD (iPad)
 // @namespace    com.local.rozclub.hud.ipad
-// @version      2.0
+// @version      2.1
 // @description  Mini HUD bar + Touch Lock + Eco FPS + DPR Cap for ROZ Club on iPad Safari
 // @match        *://*.rozclub.com/*
 // @run-at       document-start
@@ -14,7 +14,9 @@
 (() => {
   if (window.top !== window.self) return;
 
-  const VERSION = "v2.0";
+  const VERSION = "v2.1";
+  const VER_NUM = "2.1";
+  const RAW_URL = "https://raw.githubusercontent.com/beerza991/rozclub-toolkit/main/ipad/roz-bot-hud-ipad.user.js";
   const ANDROID_UA = "Mozilla/5.0 (Linux; Android 13; SM-S918B) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36";
 
   function installPerfHook() {
@@ -219,7 +221,18 @@
     });
   }
 
-  let hostEl, elUptime, elFps, elStall, elNet, elModeBtn, elFpsBtn, elDprBtn, barEl, pillEl, dimOverlayEl, lockOverlayEl, lockStatsEl, dimBtnEl, dimHudBtnEl;
+  let hostEl, elUptime, elFps, elStall, elNet, elModeBtn, elFpsBtn, elDprBtn, barEl, pillEl, dimOverlayEl, lockOverlayEl, lockStatsEl, dimBtnEl, dimHudBtnEl, updBtnEl;
+
+  function cmpVer(a, b) {
+    const pa = String(a).split(".").map(Number);
+    const pb = String(b).split(".").map(Number);
+    for (let i = 0; i < Math.max(pa.length, pb.length); i++) {
+      const na = pa[i] || 0, nb = pb[i] || 0;
+      if (na > nb) return 1;
+      if (na < nb) return -1;
+    }
+    return 0;
+  }
 
   function updatePerfButtons() {
     if (!window.__ROZ_PERF__) return;
@@ -366,6 +379,7 @@
         .btn-hard { border-color: rgba(255, 160, 64, 0.6); color: #ffd299; }
         .btn-lock { border-color: rgba(90, 210, 120, 0.65); color: #9cf5b2; }
         .btn-active { border-color: rgba(82, 224, 122, 0.8); background: rgba(82, 224, 122, 0.22); color: #9cf5b2; }
+        .btn-upd { border-color: rgba(255, 209, 92, 0.85); background: rgba(255, 209, 92, 0.18); color: #ffe082; }
         .pill {
           pointer-events: auto;
           touch-action: manipulation;
@@ -466,8 +480,9 @@
         <div class="row">
           <button class="btn" id="btn-dim-hud" title="หรี่จอ 3 ระดับ (สว่าง / มืด / มืดสุด)">🌙 หรี่จอ</button>
           <button class="btn btn-lock" id="btn-lock">🔒 ล็อก</button>
-          <button class="btn" id="btn-reload">🔄 รีเฟรช</button>
-          <button class="btn btn-hard" id="btn-hard">🧹 Hard</button>
+          <button class="btn" id="btn-reload">🔄</button>
+          <button class="btn btn-hard" id="btn-hard">🧹</button>
+          <button class="btn" id="btn-upd" title="เช็กอัปเดตจาก GitHub">⬆️</button>
         </div>
       </div>
       <button class="pill" id="pill">📱 ROZ ${VERSION}</button>
@@ -503,6 +518,7 @@
     elModeBtn = shadow.getElementById("btn-mode");
     elFpsBtn = shadow.getElementById("btn-fps");
     elDprBtn = shadow.getElementById("btn-dpr");
+    updBtnEl = shadow.getElementById("btn-upd");
 
     onTap(elModeBtn, () => { if (window.__ROZ_PERF__) { window.__ROZ_PERF__.toggleProfile(); updatePerfButtons(); } });
     onTap(elFpsBtn, () => { if (window.__ROZ_PERF__) { window.__ROZ_PERF__.cycleFps(); updatePerfButtons(); } });
@@ -577,6 +593,46 @@
       u.searchParams.set("_r", Date.now().toString());
       location.replace(u.toString());
     });
+
+    let latestVerFound = "";
+    async function checkForUpdate(manual) {
+      if (manual && latestVerFound) {
+        window.open(RAW_URL, "_blank");
+        return;
+      }
+      if (manual && updBtnEl) updBtnEl.textContent = "⏳";
+      try {
+        const res = await fetch(RAW_URL + "?t=" + Date.now(), { cache: "no-store" });
+        if (!res.ok) throw new Error("http");
+        const txt = await res.text();
+        const m = txt.match(/@version\s+([0-9.]+)/);
+        const latest = m ? m[1] : VER_NUM;
+        if (cmpVer(latest, VER_NUM) > 0) {
+          latestVerFound = latest;
+          if (updBtnEl) {
+            updBtnEl.textContent = `🆕 v${latest}`;
+            updBtnEl.classList.add("btn-upd");
+          }
+          if (manual) window.open(RAW_URL, "_blank");
+        } else if (manual && updBtnEl) {
+          updBtnEl.textContent = "✅ ล่าสุด";
+          setTimeout(() => { if (updBtnEl && !latestVerFound) updBtnEl.textContent = "⬆️"; }, 2000);
+        }
+      } catch (_) {
+        if (manual) {
+          if (updBtnEl) updBtnEl.textContent = "⬆️";
+          window.open(RAW_URL, "_blank");
+        }
+      }
+    }
+    onTap(updBtnEl, () => checkForUpdate(true));
+    try {
+      const lastUpdCheck = parseInt(localStorage.getItem("roz_ipad_upd_ts") || "0", 10);
+      if (Date.now() - lastUpdCheck > 3600000) {
+        localStorage.setItem("roz_ipad_upd_ts", String(Date.now()));
+        checkForUpdate(false);
+      }
+    } catch (_) {}
 
     onTap(shadow.getElementById("btn-hide"), () => {
       collapsed = true;
