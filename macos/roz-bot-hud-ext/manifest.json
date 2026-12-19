@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "ROZ Bot HUD",
-  "version": "1.4",
+  "version": "1.5",
   "permissions": ["tabs"],
   "host_permissions": ["https://raw.githubusercontent.com/*"],
   "background": {

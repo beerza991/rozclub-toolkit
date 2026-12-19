@@ -8,20 +8,45 @@
   const START_TS = Date.now();
   const COLLAPSE_KEY = "roz_hud_collapsed_" + NUM;
   const POS_KEY = "roz_hud_pos_" + NUM;
+  const WAKE_KEY = "roz_wake_lock_" + NUM;
+  const DEFAULT_POS = { x: 6, y: 4 };
 
   let frames = 0;
   let lastFpsTime = performance.now();
   let currentFps = 0;
   let isMuted = false;
-  let dimLevel = 0; // 0 = สว่าง (0%), 1 = มืด (78%), 2 = มืดสุด (98%)
-  let collapsed = false;
-  let hudPos = { x: 6, y: 4 };
+  let dimLevel = 0; // 0 = สว่าง (0%), 1 = มืด (78%), 2 = มืดสุด (90%)
+  let viewMode = 0; // 0 = Full, 1 = Pill, 2 = Compact Strip
+  let wakeLockOn = false;
+  let wakeLockSentinel = null;
+  let hudPos = { x: DEFAULT_POS.x, y: DEFAULT_POS.y };
   let perfState = { fps: null, fpsCap: 0, dprMode: "native", nativeDpr: 1, stalls: 0, gpuLost: false };
   try {
-    collapsed = localStorage.getItem(COLLAPSE_KEY) === "1";
+    const sm = localStorage.getItem(COLLAPSE_KEY);
+    if (sm === "1") viewMode = 1;
+    else if (sm === "2") viewMode = 2;
+    wakeLockOn = localStorage.getItem(WAKE_KEY) === "1";
     const sp = JSON.parse(localStorage.getItem(POS_KEY) || "null");
     if (sp && typeof sp.x === "number" && typeof sp.y === "number") hudPos = sp;
   } catch (_) {}
+
+  async function syncWakeLock() {
+    if (!("wakeLock" in navigator) || !navigator.wakeLock) return;
+    try {
+      if (wakeLockOn && !document.hidden) {
+        if (!wakeLockSentinel) {
+          wakeLockSentinel = await navigator.wakeLock.request("screen");
+          wakeLockSentinel.addEventListener("release", () => { wakeLockSentinel = null; });
+        }
+      } else if (wakeLockSentinel) {
+        await wakeLockSentinel.release();
+        wakeLockSentinel = null;
+      }
+    } catch (_) {}
+  }
+  document.addEventListener("visibilitychange", () => {
+    if (!document.hidden && wakeLockOn) syncWakeLock();
+  });
 
   window.addEventListener("roz-perf-state", (e) => {
     if (e && e.detail) {
@@ -71,7 +96,7 @@
   }
 
   // UI refs
-  let elUptime, elFps, elStall, elRam, elNet, elMuteBtn, elDimBtn, elModeBtn, elFpsBtn, elDprBtn, barEl, pillEl, dimOverlayEl;
+  let elUptime, elFps, elStall, elRam, elNet, elMuteBtn, elDimBtn, elModeBtn, elFpsBtn, elDprBtn, elWakeBtn, barEl, stripEl, pillEl, dimOverlayEl, elStripNet, elStripFps, elStripModeBtn, elStripDimBtn;
 
   function applyDimState() {
     if (dimOverlayEl) {
@@ -87,6 +112,25 @@
       elDimBtn.textContent = label;
       elDimBtn.classList.toggle("btn-active", dimLevel > 0);
     }
+    if (elStripDimBtn) {
+      elStripDimBtn.textContent = dimLevel === 2 ? "🌑" : "🌙";
+      elStripDimBtn.classList.toggle("btn-active", dimLevel > 0);
+    }
+  }
+
+  function applyWakeButton() {
+    if (!elWakeBtn) return;
+    elWakeBtn.textContent = wakeLockOn ? "🔆 ตื่น" : "🔆";
+    elWakeBtn.classList.toggle("btn-active", wakeLockOn);
+  }
+
+  function shieldEvents(el) {
+    if (!el) return;
+    const stop = (e) => { e.stopPropagation(); };
+    ["touchstart", "touchmove", "touchend", "touchcancel", "pointerdown", "pointermove", "pointerup", "pointercancel", "mousedown", "mousemove", "mouseup", "click", "dblclick", "contextmenu"].forEach((ev) => {
+      el.addEventListener(ev, stop, { passive: true });
+    });
+    el.addEventListener("wheel", (e) => { e.preventDefault(); e.stopPropagation(); }, { passive: false });
   }
 
   function updatePerfButtons() {
@@ -97,6 +141,10 @@
       const isPlay = cap === 0 && dpr === "native";
       elModeBtn.textContent = isBot ? "🤖 บอท" : isPlay ? "⚔️ เล่นเอง" : "🎛️ เอง";
       elModeBtn.classList.toggle("btn-active", isBot);
+      if (elStripModeBtn) {
+        elStripModeBtn.textContent = isBot ? "🤖" : isPlay ? "⚔️" : "🎛️";
+        elStripModeBtn.classList.toggle("btn-active", isBot);
+      }
     }
     if (elFpsBtn) {
       elFpsBtn.textContent = cap > 0 ? `⚡ ${cap}` : "⚡ Full";
@@ -116,20 +164,33 @@
   }
 
   function applyHudPos(clamp) {
-    if (!barEl || !pillEl) return;
+    if (!barEl || !stripEl || !pillEl) return;
     if (clamp) {
-      const activeEl = collapsed ? pillEl : barEl;
-      const w = activeEl.offsetWidth || (collapsed ? 80 : 300);
-      const h = activeEl.offsetHeight || (collapsed ? 22 : 90);
+      const activeEl = viewMode === 1 ? pillEl : viewMode === 2 ? stripEl : barEl;
+      const w = activeEl.offsetWidth || (viewMode === 1 ? 80 : viewMode === 2 ? 230 : 300);
+      const h = activeEl.offsetHeight || (viewMode === 0 ? 90 : 26);
       const maxX = Math.max(4, (window.innerWidth || 800) - w - 4);
       const maxY = Math.max(4, (window.innerHeight || 600) - h - 4);
       hudPos.x = Math.min(Math.max(4, hudPos.x), maxX);
       hudPos.y = Math.min(Math.max(4, hudPos.y), maxY);
     }
-    barEl.style.left = Math.round(hudPos.x) + "px";
-    barEl.style.top = Math.round(hudPos.y) + "px";
-    pillEl.style.left = Math.round(hudPos.x) + "px";
-    pillEl.style.top = Math.round(hudPos.y) + "px";
+    const lx = Math.round(hudPos.x) + "px";
+    const ly = Math.round(hudPos.y) + "px";
+    barEl.style.left = lx; barEl.style.top = ly;
+    stripEl.style.left = lx; stripEl.style.top = ly;
+    pillEl.style.left = lx; pillEl.style.top = ly;
+  }
+
+  function resetHudPos() {
+    hudPos = { x: DEFAULT_POS.x, y: DEFAULT_POS.y };
+    try { localStorage.setItem(POS_KEY, JSON.stringify(hudPos)); } catch (_) {}
+    applyHudPos(true);
+  }
+
+  function setViewMode(mode) {
+    viewMode = mode;
+    try { localStorage.setItem(COLLAPSE_KEY, String(mode)); } catch (_) {}
+    applyCollapseState();
   }
 
   function makeDraggable(handleEl, onTapAction) {
@@ -172,9 +233,10 @@
   }
 
   function applyCollapseState() {
-    if (!barEl || !pillEl) return;
-    barEl.style.display = collapsed ? "none" : "flex";
-    pillEl.style.display = collapsed ? "flex" : "none";
+    if (!barEl || !stripEl || !pillEl) return;
+    barEl.style.display = viewMode === 0 ? "flex" : "none";
+    stripEl.style.display = viewMode === 2 ? "flex" : "none";
+    pillEl.style.display = viewMode === 1 ? "flex" : "none";
     applyHudPos(true);
   }
 
@@ -249,6 +311,26 @@
         .btn-hard { border-color: rgba(255, 160, 64, 0.55); color: #ffd299; }
         .btn-active { border-color: rgba(82, 224, 122, 0.75); background: rgba(82, 224, 122, 0.18); color: #9cf5b2; }
         .btn-upd { border-color: rgba(255, 209, 92, 0.85); background: rgba(255, 209, 92, 0.2); color: #ffe082; display: none; }
+        .strip {
+          pointer-events: auto;
+          position: fixed;
+          top: 4px;
+          left: 6px;
+          z-index: 3;
+          height: 26px;
+          padding: 0 6px;
+          border-radius: 13px;
+          background: rgba(18, 18, 22, 0.92);
+          border: 1px solid rgba(245, 130, 48, 0.65);
+          color: #f2f2f7;
+          font-size: 11px;
+          display: none;
+          align-items: center;
+          gap: 5px;
+          cursor: move;
+          white-space: nowrap;
+        }
+        .sbtn { height: 18px; min-width: 18px; padding: 0 5px; font-size: 10px; }
         .pill {
           pointer-events: auto;
           position: fixed;
@@ -281,7 +363,11 @@
             <span class="stat" id="stall" title="อาการกระตุก (>50ms) ใน 1 นาทีล่าสุด">⚡ 0</span>
             <span class="stat" id="ram" title="JS Heap RAM ของหน้าเว็บ">-- MB</span>
           </div>
-          <button class="btn" id="btn-hide" title="พับเก็บแถบ">−</button>
+          <div class="group">
+            <button class="btn" id="btn-reset-pos" title="รีเซ็ตตำแหน่ง HUD กลับมุมซ้ายบน" style="padding:0 4px;">📌</button>
+            <button class="btn" id="btn-strip" title="ย่อเป็นแถบเดียว" style="padding:0 4px;">◫</button>
+            <button class="btn" id="btn-hide" title="พับเหลือป้ายเล็ก">−</button>
+          </div>
         </div>
         <div class="row">
           <button class="btn" id="btn-mode" title="สลับโหมด ⚔️ เล่นเอง (Full/HD) ↔ 🤖 บอท (10FPS/0.5x)">⚔️ เล่นเอง</button>
@@ -290,11 +376,20 @@
         </div>
         <div class="row">
           <button class="btn" id="btn-dim-hud" title="หรี่จอ 3 ระดับ (สว่าง / มืด / มืดสุด)">🌙 หรี่จอ</button>
+          <button class="btn" id="btn-wake" title="กันจอดับเอง (Wake Lock)">🔆</button>
           <button class="btn" id="btn-reload" title="รีเฟรชหน้าเกม (Cmd+R)">🔄 รีเฟรช</button>
           <button class="btn btn-hard" id="btn-hard" title="ล้างแคชแล้วรีเฟรช (Hard Reload)">🧹 Hard</button>
           <button class="btn" id="btn-mute" title="เปิด/ปิดเสียงเฉพาะจอนี้">🔊</button>
           <button class="btn btn-upd" id="btn-upd" title="มีเวอร์ชันใหม่บน GitHub">🆕</button>
         </div>
+      </div>
+      <div class="strip" id="strip">
+        <span class="stat" id="strip-net">🟢</span>
+        <span class="stat" id="strip-fps">-- FPS</span>
+        <button class="btn sbtn" id="strip-mode" title="สลับโหมด">⚔️</button>
+        <button class="btn sbtn" id="strip-dim" title="หรี่จอ 3 ระดับ">🌙</button>
+        <button class="btn sbtn" id="strip-expand" title="กางเต็ม">+</button>
+        <button class="btn sbtn" id="strip-pill" title="พับเหลือป้าย">−</button>
       </div>
       <div class="pill" id="pill" title="คลิกเพื่อเปิดแถบควบคุม">${BADGE} จอ ${NUM}</div>
     `;
@@ -302,7 +397,11 @@
     (document.body || document.documentElement).appendChild(host);
 
     barEl = shadow.getElementById("bar");
+    stripEl = shadow.getElementById("strip");
     pillEl = shadow.getElementById("pill");
+    shieldEvents(barEl);
+    shieldEvents(stripEl);
+    shieldEvents(pillEl);
     dimOverlayEl = shadow.getElementById("dim-overlay");
     elUptime = shadow.getElementById("uptime");
     elFps = shadow.getElementById("fps");
@@ -311,12 +410,31 @@
     elNet = shadow.getElementById("net");
     elMuteBtn = shadow.getElementById("btn-mute");
     elDimBtn = shadow.getElementById("btn-dim-hud");
+    elWakeBtn = shadow.getElementById("btn-wake");
     elModeBtn = shadow.getElementById("btn-mode");
     elFpsBtn = shadow.getElementById("btn-fps");
     elDprBtn = shadow.getElementById("btn-dpr");
+    elStripNet = shadow.getElementById("strip-net");
+    elStripFps = shadow.getElementById("strip-fps");
+    elStripModeBtn = shadow.getElementById("strip-mode");
+    elStripDimBtn = shadow.getElementById("strip-dim");
 
     elDimBtn.addEventListener("click", () => { dimLevel = (dimLevel + 1) % 3; applyDimState(); });
+    elWakeBtn.addEventListener("click", () => {
+      wakeLockOn = !wakeLockOn;
+      try { localStorage.setItem(WAKE_KEY, wakeLockOn ? "1" : "0"); } catch (_) {}
+      applyWakeButton();
+      syncWakeLock();
+    });
+    shadow.getElementById("strip-mode").addEventListener("click", () => sendPerfCmd("TOGGLE_PROFILE"));
+    shadow.getElementById("strip-dim").addEventListener("click", () => { dimLevel = (dimLevel + 1) % 3; applyDimState(); });
+    shadow.getElementById("strip-expand").addEventListener("click", () => setViewMode(0));
+    shadow.getElementById("strip-pill").addEventListener("click", () => setViewMode(1));
+    shadow.getElementById("btn-reset-pos").addEventListener("click", resetHudPos);
+    shadow.getElementById("btn-strip").addEventListener("click", () => setViewMode(2));
     applyDimState();
+    applyWakeButton();
+    syncWakeLock();
 
     elModeBtn.addEventListener("click", () => sendPerfCmd("TOGGLE_PROFILE"));
     elFpsBtn.addEventListener("click", () => sendPerfCmd("CYCLE_FPS"));
@@ -338,17 +456,10 @@
         }
       });
     });
-    shadow.getElementById("btn-hide").addEventListener("click", () => {
-      collapsed = true;
-      try { localStorage.setItem(COLLAPSE_KEY, "1"); } catch (_) {}
-      applyCollapseState();
-    });
+    shadow.getElementById("btn-hide").addEventListener("click", () => setViewMode(1));
     makeDraggable(shadow.querySelector(".row-head"), null);
-    makeDraggable(pillEl, () => {
-      collapsed = false;
-      try { localStorage.setItem(COLLAPSE_KEY, "0"); } catch (_) {}
-      applyCollapseState();
-    });
+    makeDraggable(stripEl, null);
+    makeDraggable(pillEl, () => setViewMode(0));
     window.addEventListener("resize", () => applyHudPos(true));
 
     const updBtn = shadow.getElementById("btn-upd");
@@ -421,11 +532,17 @@
       elNet.textContent = online ? "🟢" : "🔴";
       elNet.title = online ? "Online" : "Offline (เน็ตหลุด)";
     }
+    if (elStripNet) elStripNet.textContent = online ? "🟢" : "🔴";
     if (elFps) {
       elFps.textContent = `${displayFps} FPS`;
       const warnLow = cap > 0 ? Math.max(6, Math.floor(cap * 0.7)) : 30;
       const badLow = cap > 0 ? Math.max(3, Math.floor(cap * 0.4)) : 15;
-      elFps.className = "stat " + (displayFps < badLow ? "bad" : displayFps < warnLow ? "warn" : "ok");
+      const cls = "stat " + (displayFps < badLow ? "bad" : displayFps < warnLow ? "warn" : "ok");
+      elFps.className = cls;
+      if (elStripFps) {
+        elStripFps.textContent = `${displayFps} FPS`;
+        elStripFps.className = cls;
+      }
     }
     if (elStall) {
       if (gpuLost) {

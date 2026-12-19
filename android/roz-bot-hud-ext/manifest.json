@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "ROZ Bot HUD (Mobile)",
-  "version": "1.6",
+  "version": "1.7",
   "description": "Mini HUD bar + Touch Lock + Eco FPS + DPR Cap for ROZ Club on Android",
   "permissions": ["tabs"],
   "host_permissions": ["https://raw.githubusercontent.com/*"],

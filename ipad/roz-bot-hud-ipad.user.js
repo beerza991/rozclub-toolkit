@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         ROZ Bot HUD (iPad)
 // @namespace    com.local.rozclub.hud.ipad
-// @version      2.3
-// @description  Mini HUD bar + Touch Lock + Eco FPS + DPR Cap for ROZ Club on iPad Safari
+// @version      2.4
+// @description  Draggable HUD (Full/Compact/Pill) + Event Shield + Wake Lock + No-FS + Touch Lock + Eco FPS + DPR Cap
 // @match        *://*.rozclub.com/*
 // @run-at       document-start
 // @inject-into  page
@@ -14,8 +14,8 @@
 (() => {
   if (window.top !== window.self) return;
 
-  const VERSION = "v2.3";
-  const VER_NUM = "2.3";
+  const VERSION = "v2.4";
+  const VER_NUM = "2.4";
   const RAW_URL = "https://raw.githubusercontent.com/beerza991/rozclub-toolkit/main/ipad/roz-bot-hud-ipad.user.js";
   const ANDROID_UA = "Mozilla/5.0 (Linux; Android 13; SM-S918B) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36";
 
@@ -212,19 +212,44 @@
   const START_TS = Date.now();
   const COLLAPSE_KEY = "roz_ipad_hud_collapsed";
   const POS_KEY = "roz_ipad_hud_pos";
+  const WAKE_KEY = "roz_ipad_wake_lock";
+  const DEFAULT_POS = { x: 10, y: 8 };
 
   let frames = 0;
   let lastFpsTime = performance.now();
   let currentFps = 0;
   let isLocked = false;
   let dimLevel = 0; // 0 = สว่าง (0%), 1 = มืด (78%), 2 = มืดสุด (90%)
-  let collapsed = false;
-  let hudPos = { x: 10, y: 8 };
+  let viewMode = 0; // 0 = Full, 1 = Pill, 2 = Compact Strip
+  let wakeLockOn = false;
+  let wakeLockSentinel = null;
+  let hudPos = { x: DEFAULT_POS.x, y: DEFAULT_POS.y };
   try {
-    collapsed = localStorage.getItem(COLLAPSE_KEY) === "1";
+    const sm = localStorage.getItem(COLLAPSE_KEY);
+    if (sm === "1") viewMode = 1;
+    else if (sm === "2") viewMode = 2;
+    wakeLockOn = localStorage.getItem(WAKE_KEY) === "1";
     const sp = JSON.parse(localStorage.getItem(POS_KEY) || "null");
     if (sp && typeof sp.x === "number" && typeof sp.y === "number") hudPos = sp;
   } catch (_) {}
+
+  async function syncWakeLock() {
+    if (!("wakeLock" in navigator) || !navigator.wakeLock) return;
+    try {
+      if (wakeLockOn && !document.hidden) {
+        if (!wakeLockSentinel) {
+          wakeLockSentinel = await navigator.wakeLock.request("screen");
+          wakeLockSentinel.addEventListener("release", () => { wakeLockSentinel = null; });
+        }
+      } else if (wakeLockSentinel) {
+        await wakeLockSentinel.release();
+        wakeLockSentinel = null;
+      }
+    } catch (_) {}
+  }
+  document.addEventListener("visibilitychange", () => {
+    if (!document.hidden && wakeLockOn) syncWakeLock();
+  });
 
   function tick() {
     frames++;
@@ -258,7 +283,7 @@
     });
   }
 
-  let hostEl, elUptime, elFps, elStall, elNet, elModeBtn, elFpsBtn, elDprBtn, elNoFsBtn, barEl, pillEl, dimOverlayEl, lockOverlayEl, lockStatsEl, dimBtnEl, dimHudBtnEl, updBtnEl;
+  let hostEl, elUptime, elFps, elStall, elNet, elModeBtn, elFpsBtn, elDprBtn, elNoFsBtn, elWakeBtn, barEl, stripEl, pillEl, dimOverlayEl, lockOverlayEl, lockStatsEl, dimBtnEl, dimHudBtnEl, updBtnEl, elStripNet, elStripFps, elStripModeBtn, elStripDimBtn;
 
   function cmpVer(a, b) {
     const pa = String(a).split(".").map(Number);
@@ -279,6 +304,10 @@
       const isPlay = st.fpsCap === 0 && st.dprMode === "native";
       elModeBtn.textContent = isBot ? "🤖 บอท" : isPlay ? "⚔️ เล่นเอง" : "🎛️ เอง";
       elModeBtn.classList.toggle("btn-active", isBot);
+      if (elStripModeBtn) {
+        elStripModeBtn.textContent = isBot ? "🤖" : isPlay ? "⚔️" : "🎛️";
+        elStripModeBtn.classList.toggle("btn-active", isBot);
+      }
     }
     if (elFpsBtn) {
       elFpsBtn.textContent = st.fpsCap > 0 ? `⚡${st.fpsCap}` : "⚡Full";
@@ -295,21 +324,49 @@
     }
   }
 
+  function shieldEvents(el) {
+    if (!el) return;
+    const stop = (e) => { e.stopPropagation(); };
+    ["touchstart", "touchmove", "touchend", "touchcancel", "pointerdown", "pointermove", "pointerup", "pointercancel", "mousedown", "mousemove", "mouseup", "click", "dblclick", "contextmenu"].forEach((ev) => {
+      el.addEventListener(ev, stop, { passive: true });
+    });
+    el.addEventListener("wheel", (e) => { e.preventDefault(); e.stopPropagation(); }, { passive: false });
+  }
+
+  function applyWakeButton() {
+    if (!elWakeBtn) return;
+    elWakeBtn.textContent = wakeLockOn ? "🔆 ตื่น" : "🔆";
+    elWakeBtn.classList.toggle("btn-active", wakeLockOn);
+  }
+
   function applyHudPos(clamp) {
-    if (!barEl || !pillEl) return;
+    if (!barEl || !stripEl || !pillEl) return;
     if (clamp) {
-      const activeEl = collapsed ? pillEl : barEl;
-      const w = activeEl.offsetWidth || (collapsed ? 110 : 280);
-      const h = activeEl.offsetHeight || (collapsed ? 34 : 110);
+      const activeEl = viewMode === 1 ? pillEl : viewMode === 2 ? stripEl : barEl;
+      const w = activeEl.offsetWidth || (viewMode === 1 ? 110 : viewMode === 2 ? 250 : 280);
+      const h = activeEl.offsetHeight || (viewMode === 0 ? 110 : 36);
       const maxX = Math.max(4, (window.innerWidth || 768) - w - 4);
       const maxY = Math.max(4, (window.innerHeight || 1024) - h - 4);
       hudPos.x = Math.min(Math.max(4, hudPos.x), maxX);
       hudPos.y = Math.min(Math.max(4, hudPos.y), maxY);
     }
-    barEl.style.left = Math.round(hudPos.x) + "px";
-    barEl.style.top = Math.round(hudPos.y) + "px";
-    pillEl.style.left = Math.round(hudPos.x) + "px";
-    pillEl.style.top = Math.round(hudPos.y) + "px";
+    const lx = Math.round(hudPos.x) + "px";
+    const ly = Math.round(hudPos.y) + "px";
+    barEl.style.left = lx; barEl.style.top = ly;
+    stripEl.style.left = lx; stripEl.style.top = ly;
+    pillEl.style.left = lx; pillEl.style.top = ly;
+  }
+
+  function resetHudPos() {
+    hudPos = { x: DEFAULT_POS.x, y: DEFAULT_POS.y };
+    try { localStorage.setItem(POS_KEY, JSON.stringify(hudPos)); } catch (_) {}
+    applyHudPos(true);
+  }
+
+  function setViewMode(mode) {
+    viewMode = mode;
+    try { localStorage.setItem(COLLAPSE_KEY, String(mode)); } catch (_) {}
+    applyCollapseState();
   }
 
   function makeDraggable(handleEl, onTapAction) {
@@ -353,14 +410,16 @@
   }
 
   function applyCollapseState() {
-    if (!barEl || !pillEl) return;
+    if (!barEl || !stripEl || !pillEl) return;
     if (isLocked) {
       barEl.style.display = "none";
+      stripEl.style.display = "none";
       pillEl.style.display = "none";
       return;
     }
-    barEl.style.display = collapsed ? "none" : "flex";
-    pillEl.style.display = collapsed ? "flex" : "none";
+    barEl.style.display = viewMode === 0 ? "flex" : "none";
+    stripEl.style.display = viewMode === 2 ? "flex" : "none";
+    pillEl.style.display = viewMode === 1 ? "flex" : "none";
     applyHudPos(true);
   }
 
@@ -382,6 +441,10 @@
     if (dimHudBtnEl) {
       dimHudBtnEl.textContent = dimLevel === 0 ? "🌙 หรี่จอ" : label;
       dimHudBtnEl.classList.toggle("btn-active", active);
+    }
+    if (elStripDimBtn) {
+      elStripDimBtn.textContent = dimLevel === 0 ? "🌙" : dimLevel === 1 ? "🌙" : "🌑";
+      elStripDimBtn.classList.toggle("btn-active", active);
     }
   }
 
@@ -480,6 +543,28 @@
         .btn-lock { border-color: rgba(90, 210, 120, 0.65); color: #9cf5b2; }
         .btn-active { border-color: rgba(82, 224, 122, 0.8); background: rgba(82, 224, 122, 0.22); color: #9cf5b2; }
         .btn-upd { border-color: rgba(255, 209, 92, 0.85); background: rgba(255, 209, 92, 0.18); color: #ffe082; }
+        .strip {
+          pointer-events: auto;
+          touch-action: none;
+          cursor: move;
+          position: fixed;
+          top: 8px;
+          left: 10px;
+          z-index: 3;
+          height: 34px;
+          padding: 0 7px;
+          border-radius: 17px;
+          background: rgba(18, 18, 22, 0.92);
+          border: 1px solid rgba(245, 130, 48, 0.7);
+          color: #f2f2f7;
+          font-size: 12px;
+          display: none;
+          align-items: center;
+          gap: 6px;
+          box-shadow: 0 2px 12px rgba(0, 0, 0, 0.45);
+          white-space: nowrap;
+        }
+        .sbtn { height: 26px; min-width: 26px; padding: 0 7px; font-size: 12px; }
         .pill {
           pointer-events: auto;
           touch-action: none;
@@ -571,7 +656,11 @@
             <span class="stat" id="fps">-- FPS</span>
             <span class="stat" id="stall" title="กระตุกใน 1 นาที">⚡0</span>
           </div>
-          <button class="btn" id="btn-hide" style="height:26px;min-width:26px;padding:0 7px;">−</button>
+          <div class="group">
+            <button class="btn" id="btn-reset-pos" title="รีเซ็ตตำแหน่ง HUD กลับมุมซ้ายบน" style="height:26px;min-width:26px;padding:0 5px;">📌</button>
+            <button class="btn" id="btn-strip" title="ย่อเป็นแถบเดียว" style="height:26px;min-width:26px;padding:0 5px;">◫</button>
+            <button class="btn" id="btn-hide" title="พับเหลือป้ายเล็ก" style="height:26px;min-width:26px;padding:0 7px;">−</button>
+          </div>
         </div>
         <div class="row">
           <button class="btn" id="btn-mode" title="สลับโหมด ⚔️ เล่นเอง ↔ 🤖 บอท">⚔️ เล่นเอง</button>
@@ -582,10 +671,20 @@
         <div class="row">
           <button class="btn" id="btn-dim-hud" title="หรี่จอ 3 ระดับ (สว่าง / มืด / มืดสุด)">🌙 หรี่จอ</button>
           <button class="btn btn-lock" id="btn-lock">🔒 ล็อก</button>
+          <button class="btn" id="btn-wake" title="กันจอดับเอง (Wake Lock)">🔆</button>
           <button class="btn" id="btn-reload">🔄</button>
           <button class="btn btn-hard" id="btn-hard">🧹</button>
           <button class="btn" id="btn-upd" title="เช็กอัปเดตจาก GitHub">⬆️</button>
         </div>
+      </div>
+      <div class="strip" id="strip">
+        <span class="stat" id="strip-net">🟢</span>
+        <span class="stat" id="strip-fps">-- FPS</span>
+        <button class="btn sbtn" id="strip-mode" title="สลับโหมด">⚔️</button>
+        <button class="btn sbtn" id="strip-dim" title="หรี่จอ 3 ระดับ">🌙</button>
+        <button class="btn sbtn btn-lock" id="strip-lock" title="ล็อกจอ">🔒</button>
+        <button class="btn sbtn" id="strip-expand" title="กางเต็ม">+</button>
+        <button class="btn sbtn" id="strip-pill" title="พับเหลือป้าย">−</button>
       </div>
       <button class="pill" id="pill">📱 ROZ ${VERSION}</button>
       <div class="lock-overlay" id="lock-overlay">
@@ -607,7 +706,11 @@
     document.addEventListener("webkitfullscreenchange", ensureHostMounted);
 
     barEl = shadow.getElementById("bar");
+    stripEl = shadow.getElementById("strip");
     pillEl = shadow.getElementById("pill");
+    shieldEvents(barEl);
+    shieldEvents(stripEl);
+    shieldEvents(pillEl);
     dimOverlayEl = shadow.getElementById("dim-overlay");
     lockOverlayEl = shadow.getElementById("lock-overlay");
     lockStatsEl = shadow.getElementById("lock-stats");
@@ -621,12 +724,32 @@
     elFpsBtn = shadow.getElementById("btn-fps");
     elDprBtn = shadow.getElementById("btn-dpr");
     elNoFsBtn = shadow.getElementById("btn-nofs");
+    elWakeBtn = shadow.getElementById("btn-wake");
     updBtnEl = shadow.getElementById("btn-upd");
+    elStripNet = shadow.getElementById("strip-net");
+    elStripFps = shadow.getElementById("strip-fps");
+    elStripModeBtn = shadow.getElementById("strip-mode");
+    elStripDimBtn = shadow.getElementById("strip-dim");
 
     onTap(elModeBtn, () => { if (window.__ROZ_PERF__) { window.__ROZ_PERF__.toggleProfile(); updatePerfButtons(); } });
+    onTap(elStripModeBtn, () => { if (window.__ROZ_PERF__) { window.__ROZ_PERF__.toggleProfile(); updatePerfButtons(); } });
     onTap(elFpsBtn, () => { if (window.__ROZ_PERF__) { window.__ROZ_PERF__.cycleFps(); updatePerfButtons(); } });
     onTap(elDprBtn, () => { if (window.__ROZ_PERF__) { window.__ROZ_PERF__.cycleDpr(); updatePerfButtons(); } });
     onTap(elNoFsBtn, () => { if (window.__ROZ_PERF__) { window.__ROZ_PERF__.toggleNoFs(); updatePerfButtons(); } });
+    onTap(elWakeBtn, () => {
+      wakeLockOn = !wakeLockOn;
+      try { localStorage.setItem(WAKE_KEY, wakeLockOn ? "1" : "0"); } catch (_) {}
+      applyWakeButton();
+      syncWakeLock();
+    });
+    onTap(shadow.getElementById("strip-dim"), cycleDim);
+    onTap(shadow.getElementById("strip-lock"), () => { isLocked = true; applyLockState(); });
+    onTap(shadow.getElementById("strip-expand"), () => setViewMode(0));
+    onTap(shadow.getElementById("strip-pill"), () => setViewMode(1));
+    onTap(shadow.getElementById("btn-reset-pos"), resetHudPos);
+    onTap(shadow.getElementById("btn-strip"), () => setViewMode(2));
+    applyWakeButton();
+    syncWakeLock();
     updatePerfButtons();
 
     const blockEvt = (e) => {
@@ -738,18 +861,11 @@
       }
     } catch (_) {}
 
-    onTap(shadow.getElementById("btn-hide"), () => {
-      collapsed = true;
-      try { localStorage.setItem(COLLAPSE_KEY, "1"); } catch (_) {}
-      applyCollapseState();
-    });
+    onTap(shadow.getElementById("btn-hide"), () => setViewMode(1));
 
     makeDraggable(shadow.querySelector(".row-head"), null);
-    makeDraggable(pillEl, () => {
-      collapsed = false;
-      try { localStorage.setItem(COLLAPSE_KEY, "0"); } catch (_) {}
-      applyCollapseState();
-    });
+    makeDraggable(stripEl, null);
+    makeDraggable(pillEl, () => setViewMode(0));
     window.addEventListener("resize", () => applyHudPos(true));
 
     applyLockState();
@@ -775,11 +891,17 @@
 
     if (elUptime) elUptime.textContent = `⏱ ${up}`;
     if (elNet) elNet.textContent = online ? "🟢" : "🔴";
+    if (elStripNet) elStripNet.textContent = online ? "🟢" : "🔴";
     if (elFps) {
       elFps.textContent = `${displayFps} FPS`;
       const warnLow = cap > 0 ? Math.max(6, Math.floor(cap * 0.7)) : 30;
       const badLow = cap > 0 ? Math.max(3, Math.floor(cap * 0.4)) : 15;
-      elFps.className = "stat " + (displayFps < badLow ? "bad" : displayFps < warnLow ? "warn" : "ok");
+      const cls = "stat " + (displayFps < badLow ? "bad" : displayFps < warnLow ? "warn" : "ok");
+      elFps.className = cls;
+      if (elStripFps) {
+        elStripFps.textContent = `${displayFps} FPS`;
+        elStripFps.className = cls;
+      }
     }
     if (elStall) {
       if (gpuLost) {
